@@ -167,6 +167,17 @@ BLOCKS = {
 }
 
 
+def register_block(name: str, fn) -> None:
+    """Add a block of features: fn takes windows X (W, T, C) in physical units and returns (values (W, k), names).
+
+    After register_block("emg_time", fn), extract(X, blocks=("amplitude", "emg_time")) puts its k columns next to
+    the others; the names must be unique (they become the columns of the forest and of the report).
+    """
+    if name in BLOCKS:
+        raise ValueError(f"{name!r} is already a block: {list(BLOCKS)}")
+    BLOCKS[name] = fn
+
+
 def extract(X: np.ndarray, blocks=("amplitude", "dispersion"),
             fs: float | None = None) -> tuple[np.ndarray, list[str]]:
     """Extract the requested blocks from windows X (W, T, C).

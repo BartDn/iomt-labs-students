@@ -60,3 +60,49 @@ def test_test_by_group_scores_every_group_and_leaves_the_session_unchanged():
     assert list(t.index) == [1, 2, 3] and t["windows"].sum() == 150
     assert all(E.D[k] is v for k, v in before.items()) and not E.FINAL and list(E.log.index) == ["a"]
     E.reset()
+
+
+def test_register_scaling_fits_on_training_only_and_is_used_by_run():
+    from iomtlab import experiments_nn as E
+    seen = []
+
+    def minmax(x_train):
+        seen.append(x_train.shape[0])
+        lo = x_train.amin(dim=(0, 2), keepdim=True)
+        hi = x_train.amax(dim=(0, 2), keepdim=True)
+        return lambda x: (x - lo) / (hi - lo)
+
+    W, tr, va, te = _windows()
+    try:
+        E.reset(); E.setup(W, tr, va, te)
+        E.register_scaling("minmax", minmax)
+        assert seen == [int(tr.sum())]
+        x = E.D["inputs"]["minmax"][E.D["train"]]
+        assert torch.isclose(x.amin(), torch.tensor(0.0)) and torch.isclose(x.amax(), torch.tensor(1.0))
+        E.run("m", epochs=1, width=(4, 8, 8), scaling="minmax", augment="rotate")
+        assert E.log.loc["m", "input"] == "minmax + rotate"
+        std = E.D["inputs"]["standard"][E.D["train"]]
+        assert torch.allclose(std.mean(dim=(0, 2)), torch.zeros(6), atol=1e-5)
+        with pytest.raises(ValueError):
+            E.register_scaling("standard", minmax)
+        with pytest.raises(ValueError):
+            E.run("n", epochs=1, scaling="nonexistent")
+    finally:
+        E.SCALINGS.pop("minmax", None); E.reset()
+
+
+def test_register_block_adds_columns_to_extract():
+    from iomtlab import features as F
+    X = np.random.default_rng(1).normal(size=(10, 50, 6)).astype(np.float32)
+
+    def peak(X):
+        return np.abs(X).max(axis=1), [f"peak_{c}" for c in range(X.shape[2])]
+
+    try:
+        F.register_block("peak", peak)
+        v, names = F.extract(X, blocks=("amplitude", "peak"))
+        assert v.shape[1] == len(names) and names[-6:] == [f"peak_{c}" for c in range(6)]
+        with pytest.raises(ValueError):
+            F.register_block("amplitude", peak)
+    finally:
+        F.BLOCKS.pop("peak", None)

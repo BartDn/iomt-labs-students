@@ -88,7 +88,8 @@ def add_row(name, model, technique, scaling="standard", kib=None, macs=None, ram
     Returns the row.
     """
     if scaling not in en.D.get("inputs", {}):
-        raise ValueError("call experiments_nn.setup(...) first; scaling is 'full scale' or 'standard'")
+        raise ValueError("call experiments_nn.setup(...) first; scaling is 'full scale', 'standard' or one added "
+                         "with experiments_nn.register_scaling")
     if name in en.log.index:
         print(f"note: «{name}» was already in the log; its row is replaced")
     a = {"scaling": scaling}
@@ -135,7 +136,7 @@ def _default_augment(augment):
 
 
 def distill(teacher, model, T=4.0, alpha=0.5, epochs=15, lr=1e-3, batch=64, seed=0, augment=None,
-            **parameters):
+            scaling="standard", **parameters):
     """A student trained with a teacher: experiments_nn.fit with three lines changed (marked «new»).
 
     teacher  a trained network on standardised input (the row «cnn, standard + rotate»)
@@ -143,6 +144,7 @@ def distill(teacher, model, T=4.0, alpha=0.5, epochs=15, lr=1e-3, batch=64, seed
     T, alpha the temperature and the weight of the teacher's term in kd_loss (alpha = 0: labels only,
              which gives exactly run(..., scaling="standard", augment=augment))
     augment  default: ("rotate",) when the dataset has triads (spec.triads), none otherwise
+    scaling  the input of teacher and student: a name of experiments_nn.SCALINGS ("standard" or one registered)
     Returns the trained student, in eval mode.
     """
     augment = _default_augment(augment)
@@ -157,7 +159,7 @@ def distill(teacher, model, T=4.0, alpha=0.5, epochs=15, lr=1e-3, batch=64, seed
         student.train()
         for xb, yb in loader:
             xb = en.augment_batch(xb, augment)                           # turn at full scale ...
-            xb = (xb - en.D["mean"]) / en.D["std"]                       # ... then standardise
+            xb = en.D["transform"][scaling](xb)                          # ... then scale
             with torch.no_grad():                                        # new: no gradient through the teacher
                 z_teacher = teacher(xb)
             opt.zero_grad()
@@ -291,7 +293,7 @@ class EarlyExit(nn.Module):
         return torch.log(scores[k, torch.arange(x.shape[0])].clamp_min(1e-12))
 
 
-def train_exits(model, epochs=30, lr=1e-2, batch=64, seed=0, augment=None):
+def train_exits(model, epochs=30, lr=1e-2, batch=64, seed=0, augment=None, scaling="standard"):
     """Train the heads of an EarlyExit with the recipe of run; the backbone does not change.
 
     The loop of experiments_nn.fit: the same loader, rotations, standardisation and class weights;
@@ -313,7 +315,7 @@ def train_exits(model, epochs=30, lr=1e-2, batch=64, seed=0, augment=None):
         model.heads.train()
         for xb, yb in loader:
             xb = en.augment_batch(xb, augment)
-            xb = (xb - en.D["mean"]) / en.D["std"]
+            xb = en.D["transform"][scaling](xb)
             z = model.exits(xb)[:-1]                                 # the early exits; the last is the frozen backbone
             opt.zero_grad()
             loss = sum(loss_fn(zk, yb) for zk in z)
@@ -371,7 +373,7 @@ def exit_shares(model, rows="val", scaling="standard"):
 
 
 @torch.no_grad()
-def exit_positions(backbone, positions, taus=(0.5, 0.7, 0.9), rows="val", **train):
+def exit_positions(backbone, positions, taus=(0.5, 0.7, 0.9), rows="val", scaling="standard", **train):
     """The analysis of where to put the exits: for each set of positions, train the heads, then for each tau
     the macro-F1 on rows, the mean MACs and the shares. Returns a DataFrame, one row per (positions, tau).
 
@@ -380,15 +382,15 @@ def exit_positions(backbone, positions, taus=(0.5, 0.7, 0.9), rows="val", **trai
     """
     from sklearn.metrics import f1_score
     out = []
-    X, y = en.D["inputs"]["standard"][_rows(rows)], en.D["y"][_rows(rows)]
+    X, y = en.D["inputs"][scaling][_rows(rows)], en.D["y"][_rows(rows)]
     full = layer_profile(backbone).macs
     for pos in positions:
         with torch.enable_grad():
-            m = train_exits(EarlyExit(backbone, after=pos), **train)
+            m = train_exits(EarlyExit(backbone, after=pos), scaling=scaling, **train)
         macs = exit_macs(m)
         for tau in taus:
             m.tau = tau
-            r = exit_shares(m, rows=rows)
+            r = exit_shares(m, rows=rows, scaling=scaling)
             f1 = f1_score(y, m(X).argmax(1).numpy(), average="macro")
             out.append({"exits after": str(tuple(p + 1 for p in m.after)), "tau": tau, "F1": round(float(f1), 3),
                         "mean MACs": round(r["mean MACs"]), "% of backbone": round(100 * r["mean MACs"] / full, 1),
