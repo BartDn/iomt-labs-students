@@ -34,7 +34,7 @@ def _find_root() -> Path:
 REPO_ROOT = _find_root()
 #: Folder with the sNN subfolders. $IOMTLAB_DATA_DIR overrides it, for
 #: example with the synthetic data of scripts/make_fake_data.py.
-DATA_DIR = Path(os.environ.get("IOMTLAB_DATA_DIR", REPO_ROOT / "data" / "DATA"))
+DATA_DIR = Path(os.environ.get("IOMTLAB_DATA_DIR", REPO_ROOT / "data" / "motionsense" / "A_DeviceMotion_data"))
 #: Results of the deployed TUG system and the manual video reference, 30
 #: subjects. They are not in the Zenodo record: they are in data/chapter4/ of
 #: the thesis repository, and scripts/get_data.py --from links them here.
@@ -43,8 +43,8 @@ TUG_RESULTS_DIR = Path(os.environ.get("IOMTLAB_TUG_DIR",
 
 # --- signal pipeline --------------------------------------------------------
 TARGET_HZ = 50.0
-WINDOW_SIZE = 50   # campioni, cioè 1.0 s a 50 Hz
-WINDOW_SHIFT = 25  # metà finestra: sovrapposizione del 50%
+WINDOW_SIZE = 100  # campioni, cioè 2.0 s a 50 Hz
+WINDOW_SHIFT = 50  # metà finestra: sovrapposizione del 50%
 
 SENSOR_CHANNELS = ["x_acc", "y_acc", "z_acc", "x_gyro", "y_gyro", "z_gyro"]
 N_CHANNELS = len(SENSOR_CHANNELS)
@@ -53,31 +53,24 @@ N_CHANNELS = len(SENSOR_CHANNELS)
 # quantizzare in int16. Non uso statistiche dei dati, perché il fondo scala è noto
 # sul dispositivo e la stessa normalizzazione vale anche quando il modello gira lì.
 FULL_SCALE = {
-    "sp": {"acc": 78.45317840576172, "gyro": 17.45274543762207},
-    "sw": {"acc": 78.4532, "gyro": 34.906586},
+    # iPhone 6s: datasheet non pubblicato; ipotesi ±8 g e ±2000 °/s (verifica: project/tutorial.ipynb, Part 3)
+    "iphone": {"acc": 8 * 9.80665, "gyro": 2000 * 3.141592653589793 / 180},
 }
 
 # --- labels -----------------------------------------------------------------
-LABEL_NAMES = ["SEATED", "STANDING_UP", "WALKING", "TURNING", "SITTING_DOWN"]
+LABEL_NAMES = ["DOWNSTAIRS", "UPSTAIRS", "WALKING", "JOGGING", "SITTING", "STANDING"]
 LABEL_MAP = {name: i for i, name in enumerate(LABEL_NAMES)}
 N_CLASSES = len(LABEL_NAMES)
 
 # Classi transitorie: brevi e sottorappresentate, sono loro a produrre le finestre
 # ambigue quando etichetto per maggioranza.
-TRANSIENT_LABELS = ["STANDING_UP", "SITTING_DOWN", "TURNING"]
+TRANSIENT_LABELS = []   # ogni prova di MotionSense è una sola attività
 
 # --- subjects ---------------------------------------------------------------
-ALL_SUBJECTS = [f"s{i:02d}" for i in range(1, 24)]
+ALL_SUBJECTS = [f"s{i:02d}" for i in range(1, 25)]
 
 # Orientamento del telefono in tasca, per soggetto (da executions_info.csv).
-SUBJECT_ORIENTATIONS = {
-    "s01": "back_inv", "s02": "front_inv", "s03": "back_inv", "s04": "back_inv",
-    "s05": "front",    "s06": "back",      "s07": "front",    "s08": "back_inv",
-    "s09": "back_inv", "s10": "back",      "s11": "back_inv", "s12": "front_inv",
-    "s13": "back_inv", "s14": "back_inv",  "s15": "back_inv", "s16": "front",
-    "s17": "front_inv","s18": "front",     "s19": "back",     "s20": "back",
-    "s21": "front",    "s22": "back_inv",  "s23": "back_inv",
-}
+SUBJECT_ORIENTATIONS = {}   # nel TUG serviva per l'orientamento del telefono: MotionSense non lo riporta
 
 
 # --- dataset description ----------------------------------------------------
@@ -86,9 +79,9 @@ SUBJECT_ORIENTATIONS = {
 # (TARGET_HZ, WINDOW_SIZE, WINDOW_SHIFT, SENSOR_CHANNELS, FULL_SCALE,
 # LABEL_NAMES) and the ones below. A project that forks the repository on
 # another dataset changes these values here, and nowhere else.
-DATASET_NAME = "tug"
-DATASET_SOURCE = "Matey-Sanz, Casteleyn e Granell, Data in Brief 51, 2023; Zenodo 8398688"
-DEVICE = "sp"                                   # chiave di FULL_SCALE usata di default
+DATASET_NAME = "motionsense"
+DATASET_SOURCE = "Malekzadeh et al., IoTDI 2019; github.com/mmalekzadeh/motion-sense, licenza MIT"
+DEVICE = "iphone"                                   # chiave di FULL_SCALE usata di default
 # per ogni canale di SENSOR_CHANNELS: la chiave del suo fondo scala in FULL_SCALE[DEVICE]
 CHANNEL_SCALE = ["acc", "acc", "acc", "gyro", "gyro", "gyro"]
 CHANNEL_UNITS = ["m/s²", "m/s²", "m/s²", "rad/s", "rad/s", "rad/s"]
@@ -98,7 +91,7 @@ SAMPLE_BITS = 16                                # bit di un campione grezzo sul 
 # servono alle feature di norma e alla rotazione dell'augmentation; [] se non ce ne sono
 TRIADS = [(0, 1, 2), (3, 4, 5)]
 TRIAD_NAMES = ["a", "w"]                        # mean_anorm, mean_wnorm, ...
-CLASS_SHORT = ["seduto", "si alza", "cammina", "gira", "si siede"]   # un nome breve per classe
+CLASS_SHORT = ["scende", "sale", "cammina", "corre", "seduto", "in piedi"]   # un nome breve per classe
 # bande delle feature spettrali (features.spectral), in Hz: devono stare sotto TARGET_HZ / 2
 SPECTRAL_BANDS = [(0.0, 2.0), (2.0, 5.0), (5.0, 10.0), (10.0, 25.0)]
 
@@ -106,20 +99,21 @@ SPECTRAL_BANDS = [(0.0, 2.0), (2.0, 5.0), (5.0, 10.0), (10.0, 25.0)]
 # One entry per constant of the dataset: the source (paper, datasheet, README, section) or
 # "assumption: ..." with where it is checked. iomtlab.checks.check_fork() requires all of them.
 CONFIG_SOURCES = {
-    "TARGET_HZ": "course choice: common rate of phone and watch after resampling (Lab 2)",
-    "WINDOW_SIZE": "course choice: 1 s windows (Lab 2)",
-    "WINDOW_SHIFT": "course choice: 50 % overlap (Lab 2)",
-    "SENSOR_CHANNELS": "accelerometer and gyroscope of the dataset (Matey-Sanz et al., Data in Brief 51, 2023)",
-    "FULL_SCALE": "full scale declared by the sensors of the two devices (Lab 1)",
-    "CHANNEL_SCALE": "which full scale each channel uses: acc for x/y/z_acc, gyro for x/y/z_gyro",
-    "CHANNEL_UNITS": "units of the dataset files: m/s² and rad/s",
-    "SAMPLE_BITS": "assumption: 16-bit samples on the node (Lab 5, four tests)",
-    "TRIADS": "the two three-axis sensors: accelerometer and gyroscope",
-    "LABEL_NAMES": "the five phases of the TUG test annotated in the dataset",
-    "ALL_SUBJECTS": "the people of the dataset",
-    "SPECTRAL_BANDS": "course choice: bands below 25 Hz = TARGET_HZ / 2 (Lab 2)",
-    "DATASET_SOURCE": "the paper of the dataset",
+    "TARGET_HZ": "README of the dataset: 50 Hz; the CSV files have no time column, so not checkable",
+    "WINDOW_SIZE": "2 s: one gait cycle lasts up to 1.46 s (upstairs, 10th percentile; tutorial Part 3)",
+    "WINDOW_SHIFT": "50 % overlap, as in the course",
+    "SENSOR_CHANNELS": "folder A (DeviceMotion): gravity + userAcceleration, rotationRate (README)",
+    "FULL_SCALE": "assumption: ±8 g, ±2000 °/s (no public datasheet); checked in tutorial Part 3: 4 windows reach 8 g",
+    "CHANNEL_SCALE": "acc for the three accelerations, gyro for the three rotation rates",
+    "CHANNEL_UNITS": "g × 9.80665 = m/s² (loader); rotationRate in rad/s (Core Motion)",
+    "SAMPLE_BITS": "assumption: 16-bit samples on the node, as in the course",
+    "TRIADS": "accelerometer and gyroscope, three axes each",
+    "LABEL_NAMES": "the six activities of the 15 trials (README)",
+    "ALL_SUBJECTS": "24 people (data_subjects_info.csv)",
+    "SPECTRAL_BANDS": "the bands of the course, all below 25 Hz = TARGET_HZ / 2",
+    "DATASET_SOURCE": "Malekzadeh et al., IoTDI 2019",
 }
+
 
 # --- energy and channel constants -----------------------------------------
 # Sono i valori delle slide del blocco 5.1. Li tengo qui perché li usano più
