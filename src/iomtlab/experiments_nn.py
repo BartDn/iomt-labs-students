@@ -13,7 +13,7 @@ run(...) follows the 8 steps of Lab 3: 1 input 2 split 3 build 4 fit 5 predict 6
   model = "cnn" (ExampleCNN: width, kernel, hidden), "lstm" (LSTMNet: hidden, layers),
           "cnn+lstm" (DeepConvLSTM: n_filters, n_blocks, kernel_size, hidden, n_lstm),
           a class of your own (an nn.Module), or "forest" / "tree" (scikit-learn, as in Lab 3,
-          on the 52 features of Lab 2: max_depth, n_estimators, min_samples_leaf, class_weight).
+          on the features of Lab 2 (52 for TUG): max_depth, n_estimators, min_samples_leaf, class_weight).
 Networks: Adam, cross-entropy weighted by inverse class frequency (class_weights), epochs,
 lr, batch, seed; input scaled by "full scale" (train.to_input) or "standard" (mean and std
 of each channel on the training people), optionally augmented (augment, training batches only).
@@ -22,6 +22,7 @@ defaults this is train.fit_reference) and scores the test people (fold 0) once.
 """
 from __future__ import annotations
 
+import itertools
 import time
 
 import numpy as np
@@ -33,7 +34,7 @@ from sklearn.metrics import f1_score, confusion_matrix
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.tree import DecisionTreeClassifier
 
-from iomtlab.config import LABEL_NAMES
+from iomtlab.spec import active
 from iomtlab.models import ExampleCNN, DeepConvLSTM, layer_profile, count_parameters
 from iomtlab.models.memory import peak_activation_bytes
 from iomtlab.models.recurrent import LSTMNet
@@ -45,16 +46,29 @@ except ImportError:                      # outside a notebook: print instead
     display = print
 
 __all__ = ["setup", "reset", "log", "LIMITS", "MODELS", "AUGMENT", "run", "show_log", "plot_log", "curves",
-           "confusion", "final_test", "test_report", "scores_on_test", "fits"]
+           "confusion", "final_test", "test_report", "scores_on_test", "fits", "register_augment", "grid",
+           "test_by_group"]
 
 #: The networks of Parts 2, 3 and 4: name -> constructor. "forest" and "tree" are scikit-learn (step 3).
 MODELS = {"cnn": ExampleCNN, "lstm": LSTMNet, "cnn+lstm": DeepConvLSTM}
 #: Augmentations of the training batches (never of validation or test), all label-preserving.
 AUGMENT = ("rotate", "scale", "jitter")
+#: Augmentations added by a project with register_augment: name -> function of a batch (B, C, T) at full scale.
+EXTRA_AUGMENT = {}
 #: The node of Part 5. Assumption, not a datasheet: 64 KiB for the model (as in Lab 3), 10 KiB of RAM
 #: (class 1 of RFC 7228), 1 M MACs per window.
 LIMITS = {"KiB": 64, "RAM KiB": 10, "MACs": 1_000_000}
-K = len(LABEL_NAMES)
+
+
+def class_names():
+    """The class names of the active dataset (spec.use): the TUG phases unless a project changed it."""
+    return list(active().classes)
+
+
+def n_classes():
+    return active().n_classes
+
+
 TREES = (RandomForestClassifier, DecisionTreeClassifier)
 
 D = {}               # the data of the lab, filled by setup()
@@ -86,27 +100,47 @@ def reset():
 
 
 def augment_batch(xb, kinds):
-    """Transform a batch of full-scale windows (B, 6, T): a new random draw at every batch.
+    """Transform a batch of full-scale windows (B, C, T): a new random draw at every batch.
 
-    rotate: a 180° turn of the phone about x, y or z, or none (one of four, per window): the
-            other two axes change sign, for the accelerometer and the gyroscope together.
+    rotate: a 180° turn of the device about x, y or z, or none (one of four, per window): in every
+            triad of the active dataset (spec.triads: for TUG the accelerometer and the gyroscope)
+            the other two axes change sign, the same turn for all the triads of a window.
     scale:  every window multiplied by 1 + 0.1·N(0, 1).
-    jitter: + 0.005·N(0, 1) per sample (0.39 m/s², 5 °/s at full scale).
+    jitter: + 0.005·N(0, 1) per sample (for TUG 0.39 m/s², 5 °/s at full scale).
     """
     B = xb.shape[0]
     if "rotate" in kinds:
+        triads = active().triads
+        if not triads:
+            raise ValueError("rotate turns the triads of a vector sensor: this dataset has none (spec.triads)")
         axis = torch.randint(0, 4, (B,))                             # 0 none, 1 x, 2 y, 3 z
         sign = torch.ones(B, 3)
         for a in (1, 2, 3):
             sign[axis == a] = -1.0
             sign[axis == a, a - 1] = 1.0                             # the axis of the turn keeps its sign
-        xb = xb * torch.cat([sign, sign], dim=1)[:, :, None]
+        full = torch.ones(B, xb.shape[1])
+        for t in triads:
+            full[:, list(t)] = sign                                  # the same turn for every triad
+        xb = xb * full[:, :, None]
     if "scale" in kinds:
         xb = xb * (1 + 0.1 * torch.randn(B, 1, 1))
     if "jitter" in kinds:
         xb = xb + 0.005 * torch.randn_like(xb)
-   
+    for k in kinds:                                                  # the ones registered by a project, in order
+        if k in EXTRA_AUGMENT:
+            xb = EXTRA_AUGMENT[k](xb)
     return xb
+
+
+def register_augment(name, fn):
+    """Add an augmentation: fn takes a training batch (B, C, T) at full scale and returns one of the same shape.
+
+    After register_augment("shift", my_shift), run(..., augment=("rotate", "shift")) applies both, at every batch,
+    to the training people only. It must not change the class of a window.
+    """
+    if name in AUGMENT:
+        raise ValueError(f"{name!r} is a built-in augmentation")
+    EXTRA_AUGMENT[name] = fn
 
 
 def is_tree(model):
@@ -114,7 +148,7 @@ def is_tree(model):
 
 
 def features():
-    """The 52 features of Lab 2 (features.extract), computed once from the same windows."""
+    """The features of Lab 2 (features.extract; 52 for TUG), computed once from the same windows."""
     if "F" not in D:
         from iomtlab.features import extract
         D["F"], _ = extract(D["X_raw"], blocks=("amplitude", "dispersion", "dynamics", "norm"))
@@ -175,7 +209,7 @@ def scores(m, rows, a):
 
 def macro_f1(m, rows, a):
     """5 6 The phase with the highest score; F1 of each phase (0 if absent)."""
-    return f1_score(D["y"][rows], scores(m, rows, a).argmax(1), labels=list(range(K)), average=None, zero_division=0)
+    return f1_score(D["y"][rows], scores(m, rows, a).argmax(1), labels=list(range(n_classes())), average=None, zero_division=0)
 
 
 def cost(m, rows):
@@ -193,13 +227,13 @@ def run(name, model="cnn", epochs=15, lr=1e-3, batch=64, class_weights=True, see
         augment=(), **parameters):
     """One experiment: 1 input 2 split 3 build 4 fit 5 predict 6 macro-F1 7 cost 8 a row in the log."""
     augment = (augment,) if isinstance(augment, str) else tuple(augment or ())
-    if [g for g in augment if g not in AUGMENT] or scaling not in ("full scale", "standard"):
-        raise ValueError(f"augment takes {AUGMENT}; scaling is 'full scale' or 'standard'")
+    if [g for g in augment if g not in AUGMENT and g not in EXTRA_AUGMENT] or scaling not in ("full scale", "standard"):
+        raise ValueError(f"augment takes {AUGMENT + tuple(EXTRA_AUGMENT)}; scaling is 'full scale' or 'standard'")
     if name in log.index:
         print(f"note: «{name}» was already in the log; its row is replaced")
     a = dict(epochs=epochs, lr=lr, batch=batch, class_weights=class_weights, seed=seed, scaling=scaling, augment=augment)
     t0 = time.perf_counter()
-    source = "52 features" if is_tree(model) else scaling + "".join(" + " + g for g in augment)   # 1
+    source = f"{features().shape[1]} features" if is_tree(model) else scaling + "".join(" + " + g for g in augment)   # 1
     train_rows, val_rows = D["train"], D["val"]                                                 # 2
     m = build(model, parameters, seed)                                                          # 3
     losses, f1s = fit(m, train_rows, a, watch=None if is_tree(model) else val_rows)            # 4
@@ -209,13 +243,63 @@ def run(name, model="cnn", epochs=15, lr=1e-3, batch=64, class_weights=True, see
     seconds = time.perf_counter() - t0
     family = model if isinstance(model, str) else model.__name__
     log.loc[name] = [family, source, f1_train, per_class.mean(), f1_train - per_class.mean(),     # 8
-                     LABEL_NAMES[int(per_class.argmin())], kib, params, macs, ram, nodes, comparisons,
+                     class_names()[int(per_class.argmin())], kib, params, macs, ram, nodes, comparisons,
                      int(np.argmax(f1s)) + 1 if f1s else np.nan, seconds]
     SETTINGS[name] = (model, a, parameters)
     if f1s:
         CURVES[name] = {"loss": losses, "F1 validation": f1s}
     print(f"{name}: macro-F1 training {f1_train:.3f} · validation {per_class.mean():.3f} · {kib:.1f} KiB · {seconds:.0f} s")
     return m
+
+
+def grid(prefix, space, **fixed):
+    """Grid search: one run for every combination of the values in space, all scored on the validation people.
+
+    space: {argument of run: list of values}; model can be one of them (a list of classes or names).
+    fixed: arguments common to every run. Each row is named "prefix: k=v, ...". Returns the rows of this grid
+    that fit the node (LIMITS), best validation macro-F1 first.
+    """
+    keys = list(space)
+    names = []
+    for values in itertools.product(*(space[k] for k in keys)):
+        args = dict(zip(keys, values))
+        label = ", ".join(f"{k}={getattr(v, '__name__', v)}" for k, v in args.items())
+        name = f"{prefix}: {label}"
+        run(name, **fixed, **args)
+        names.append(name)
+    rows = log.loc[names]
+    rows = rows[rows.apply(fits, axis=1)]
+    return rows.sort_values("F1 validation", ascending=False)
+
+
+def test_by_group(name, folds):
+    """Leave-one-group-out estimate of the settings of a row: each group of people is the test once.
+
+    For every group g of folds: train the settings of `name` on all the other groups, score g. Returns one row
+    per group (people, windows, macro-F1) and prints mean and standard deviation. With one person per group it is
+    leave-one-subject-out (LOSO). It does not touch the log, the masks of setup or FINAL.
+    """
+    model, a, parameters = SETTINGS[name]
+    subject = D["subject"].astype(str)
+    saved = {k: D[k] for k in ("train", "val", "test", "inputs", "mean", "std")}
+    rows = []
+    try:
+        for i, people in enumerate(folds):
+            out = np.isin(subject, people)
+            x = D["x"]
+            mean, std = x[~out].mean(dim=(0, 2), keepdim=True), x[~out].std(dim=(0, 2), keepdim=True)
+            D.update(inputs={"full scale": x, "standard": (x - mean) / std}, mean=mean, std=std)   # statistics without g
+            m = build(model, parameters, a["seed"])
+            fit(m, ~out, a)
+            f1 = f1_score(D["y"][out], scores(m, out, a).argmax(1), average="macro",
+                          labels=list(range(n_classes())), zero_division=0)
+            rows.append({"group": i + 1, "people": " ".join(people), "windows": int(out.sum()), "macro-F1": f1})
+    finally:
+        D.update(saved)
+    table = pd.DataFrame(rows).set_index("group")
+    print(f"{name}, leave one group out ({len(folds)} groups): macro-F1 {table['macro-F1'].mean():.3f} "
+          f"± {table['macro-F1'].std(ddof=1):.3f} (mean ± standard deviation over the groups)")
+    return table
 
 
 def fits(row, limits=None):
@@ -259,7 +343,7 @@ def curves(*names):
         e = np.arange(1, len(CURVES[n]["loss"]) + 1)
         ax[0].plot(e, CURVES[n]["loss"], "o-", ms=3, label=n)
         ax[1].plot(e, CURVES[n]["F1 validation"], "o-", ms=3, label=n)
-    ax[0].axhline(np.log(K), color="grey", ls=":", label="ln 5: a guess")
+    ax[0].axhline(np.log(n_classes()), color="grey", ls=":", label=f"ln {n_classes()}: a guess")
     ax[0].set(xlabel="epoch", ylabel="training loss (mean over batches)", title="training people")
     ax[1].set(xlabel="epoch", ylabel="macro-F1", ylim=(0, 1), title="validation people, after every epoch")
     for x in ax:
@@ -270,13 +354,13 @@ def curves(*names):
 def confusion(m, name):
     """Confusion matrix of a model on the validation people, each row divided by its total."""
     pred = scores(m, D["val"], SETTINGS[name][1]).argmax(1)
-    matrix = confusion_matrix(D["y"][D["val"]], pred, labels=list(range(K)), normalize="true")
+    matrix = confusion_matrix(D["y"][D["val"]], pred, labels=list(range(n_classes())), normalize="true")
     fig, ax = plt.subplots(figsize=(5.5, 4.5))
     ax.imshow(matrix, cmap="Blues", vmin=0, vmax=1)
-    for r in range(K):
-        for c in range(K):
+    for r in range(n_classes()):
+        for c in range(n_classes()):
             ax.text(c, r, f"{matrix[r, c]:.2f}", ha="center", va="center", color="white" if matrix[r, c] > 0.5 else "black")
-    ax.set_xticks(range(K), LABEL_NAMES, rotation=30); ax.set_yticks(range(K), LABEL_NAMES)
+    ax.set_xticks(range(n_classes()), class_names(), rotation=30); ax.set_yticks(range(n_classes()), class_names())
     ax.set(xlabel="predicted phase", ylabel="true phase", title=f"{name}: validation people, share of each row")
     plt.show()
 
@@ -298,7 +382,7 @@ def final_test(name, against=None):
             continue
         m, P = _on_test(row)
         FINAL[key + "name"], FINAL[key + "model"], FINAL[key + "scores"] = row, m, P
-        FINAL[key + "F1"] = f1_score(y, P.argmax(1), average="macro", labels=list(range(K)), zero_division=0)
+        FINAL[key + "F1"] = f1_score(y, P.argmax(1), average="macro", labels=list(range(n_classes())), zero_division=0)
         print(f"{row}: macro-F1 validation {log.loc[row, 'F1 validation']:.3f} → test {FINAL[key + 'F1']:.3f}")
     FINAL["predicted"] = FINAL["scores"].argmax(1)
     return FINAL["model"]
@@ -307,13 +391,13 @@ def final_test(name, against=None):
 def test_report():
     """After final_test: confusion matrix (counts) and recall, precision, F1 per phase on the test people."""
     true, predicted = D["y"][D["test"]], FINAL["predicted"]
-    matrix = confusion_matrix(true, predicted, labels=list(range(K)))
-    display(pd.DataFrame(matrix, index=[f"true {n}" for n in LABEL_NAMES], columns=[f"pred. {n}" for n in LABEL_NAMES]))
+    matrix = confusion_matrix(true, predicted, labels=list(range(n_classes())))
+    display(pd.DataFrame(matrix, index=[f"true {n}" for n in class_names()], columns=[f"pred. {n}" for n in class_names()]))
     recall = np.diag(matrix) / np.maximum(matrix.sum(axis=1), 1)
     precision = np.diag(matrix) / np.maximum(matrix.sum(axis=0), 1)
     f1 = np.where(recall + precision > 0, 2 * recall * precision / np.maximum(recall + precision, 1e-12), 0)
     display(pd.DataFrame({"windows": matrix.sum(axis=1), "recall": recall, "precision": precision, "F1": f1},
-                         index=LABEL_NAMES).round(2))
+                         index=class_names()).round(2))
     print(f"accuracy {np.trace(matrix) / matrix.sum():.3f} · macro-F1 = mean of the F1 column = {f1.mean():.3f}")
 
 
@@ -328,8 +412,8 @@ def scores_on_test(windows=(0, 1), bins=(0.0, 0.5, 0.7, 0.9, 1.0001)):
     who = [(FINAL["name"], FINAL["scores"])]
     if "against name" in FINAL:
         who.append((FINAL["against name"], FINAL["against scores"]))
-    rows = [[f"test window {k} (true: {LABEL_NAMES[y[k]]})", n] + list(np.round(P[k], 2)) for k in windows for n, P in who]
-    display(pd.DataFrame(rows, columns=["window", "row"] + LABEL_NAMES).set_index(["window", "row"]))
+    rows = [[f"test window {k} (true: {class_names()[y[k]]})", n] + list(np.round(P[k], 2)) for k in windows for n, P in who]
+    display(pd.DataFrame(rows, columns=["window", "row"] + class_names()).set_index(["window", "row"]))
     table, ax = [], plt.subplots(figsize=(5.5, 4))[1]
     for n, P in who:
         conf, right = P.max(1), P.argmax(1) == y

@@ -15,7 +15,7 @@ import numpy as np
 from iomtlab.config import TARGET_HZ
 
 #: Bands in Hz, wide compared with the 1 Hz resolution of a 1 s window.
-BANDS = ((0.0, 2.0), (2.0, 5.0), (5.0, 10.0), (10.0, 25.0))
+BANDS = ((0.0, 2.0), (2.0, 5.0), (5.0, 10.0), (10.0, 25.0))   # the TUG bands; spectral() reads config.SPECTRAL_BANDS
 
 #: Axis pairs for the correlation: accelerometer first, then gyroscope.
 AXIS_PAIRS = ((0, 1), (0, 2), (1, 2), (3, 4), (3, 5), (4, 5))
@@ -63,7 +63,7 @@ def dynamics(X: np.ndarray) -> tuple[np.ndarray, list[str]]:
 
 
 def spectral(X: np.ndarray, fs: float | None = None,
-             bands=BANDS) -> tuple[np.ndarray, list[str]]:
+             bands=None) -> tuple[np.ndarray, list[str]]:
     """Periodicity and energy distribution: dominant frequency (Hz), spectral entropy, band energies.
 
     The mean is removed and a Hann window applied before the transform:
@@ -73,6 +73,9 @@ def spectral(X: np.ndarray, fs: float | None = None,
     if fs is None:
         from iomtlab.spec import active
         fs = active().fs_hz
+    if bands is None:
+        from iomtlab import config
+        bands = [tuple(b) for b in config.SPECTRAL_BANDS]   # in Hz, from config.py: a fork sets its own
     T = X.shape[1]
     w = np.hanning(T)[None, :, None]         # finestra di Hann lungo il tempo
     # tolgo la media, finestro e prendo il modulo al quadrato della rfft

@@ -13,3 +13,4 @@ labs/work/
 # rapporto scritto da scripts/verify_setup.py
 verifica.txt
 projects/*/work/
+data/motionsense/

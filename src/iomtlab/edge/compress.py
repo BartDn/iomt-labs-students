@@ -22,7 +22,7 @@ import torch.nn as nn
 import torch.nn.functional as Fn
 
 from iomtlab import radio
-from iomtlab.config import ENERGY
+from iomtlab.config import ENERGY, TARGET_HZ, WINDOW_SHIFT
 from iomtlab.models.memory import peak_activation_values
 
 __all__ = ["NODE", "quantize_state", "dequantize_state", "weight_error", "state_bytes",
@@ -40,7 +40,7 @@ NODE = {
     "macs_per_s": 40e6, "deadline_s": 0.100,
     "e_mac_J": ENERGY["e_mac_J"], "e_bit_J": ENERGY["e_bit_lowpower_J"],
     "sensor_W": 0.5e-3, "sensor_s": 0.5,                 # 0,25 mJ di sensore per decisione
-    "battery_J": 10.8e3, "decisions_per_s": 2.0,
+    "battery_J": 10.8e3, "decisions_per_s": TARGET_HZ / WINDOW_SHIFT,   # one decision per window step: 2/s for TUG
     "rate_bps": ENERGY["rate_lowpower_bps"], "usable_fraction": ENERGY["usable_fraction"],
     "listen_fraction": 0.0, "listen_W": 60e-3,          # radio in ascolto: quota del tempo e potenza
     "min_days": None, "min_nodes": None,

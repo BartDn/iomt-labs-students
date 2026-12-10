@@ -51,6 +51,41 @@ proprio lavoro. La libreria `iomtlab` è completa: i notebook la importano, e
 nel progetto finale la si estende. `docs/API.md` dice che cosa usa ogni
 laboratorio.
 
+## Progetto finale
+
+Il progetto si fa in un **fork** di questo repository, su un dataset scelto dal gruppo.
+Si scrive solo in questi quattro file:
+
+| file | che cosa |
+|---|---|
+| `src/iomtlab/config.py` | le costanti del vostro dataset, ognuna con la sua fonte in `CONFIG_SOURCES` |
+| `project/loader.py` | `load()`: dai file del dataset a `work/windows.npz` |
+| `project/models.py` | i template presi dalla letteratura, uno per classe |
+| `project/progetto.ipynb` | lo scheletro del progetto, passi 0–9: dice che cosa fare, le celle le scrivete voi |
+
+La prima cella di `progetto.ipynb` chiama `check_fork()`: una riga per controllo,
+tutte devono passare prima della consegna.
+
+Un esempio svolto per intero, su un altro dataset (MotionSense), è nel branch
+`tutorial-motionsense`, file `project/tutorial.ipynb`, già eseguito: si legge
+anche da GitHub. Le slide che lo spiegano passo per passo sono in
+`Tutorial_progetto.pdf`. Il tutorial è un esempio: copiarne le celle non fa un
+progetto, perché ogni scelta dipende dai vostri dati.
+
+Un fork di GitHub copia di default solo `main`. Per avere il branch del tutorial
+nel vostro clone si aggiunge il repository del corso come `upstream`:
+
+```bash
+git remote add upstream https://github.com/MarcoEsposito890/iomt-labs-students.git
+git fetch upstream
+git switch -c tutorial-motionsense upstream/tutorial-motionsense   # il tutorial
+git switch main                                                    # il vostro progetto
+```
+
+Per eseguire il tutorial servono i dati di MotionSense in `data/motionsense/`:
+`A_DeviceMotion_data.zip` da https://github.com/mmalekzadeh/motion-sense
+(cartella `data/`), scompattato lì.
+
 ## Dati
 
 Matey-Sanz, Casteleyn, Granell, *Data in Brief* 51, 2023.

@@ -15,6 +15,8 @@ Tabanelli et al., 2022) and writes one row in `log`.
 """
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -23,7 +25,12 @@ from sklearn.ensemble import RandomForestClassifier
 from sklearn.model_selection import train_test_split
 from sklearn.metrics import f1_score, confusion_matrix
 
-from iomtlab.config import LABEL_NAMES
+from iomtlab.spec import active
+
+
+def class_names():
+    """The class names of the active dataset (spec.use): the TUG phases unless a project changed it."""
+    return list(active().classes)
 
 try:
     from IPython.display import display
@@ -40,8 +47,9 @@ log = pd.DataFrame(columns=["model", "features", "n features", "F1 training", "F
 SETTINGS = {}        # name of a row → (model, features, parameters, split), to retrain it in final_test
 FINAL = {}           # filled by final_test: the test is used once
 
-FAMILY = {"mean": "amplitude", "min": "amplitude", "max": "amplitude", "rms": "amplitude",
-          "std": "dispersion", "iqr": "dispersion", "jerk": "dynamics", "zcr": "dynamics"}
+FAMILY = {"mean": "amplitude", "min": "amplitude", "max": "amplitude", "rms": "amplitude", "corr": "cross_axis", "sma": "norm",
+          "std": "dispersion", "iqr": "dispersion", "jerk": "dynamics", "zcr": "dynamics", "fdom": "spectral", "sent": "spectral",
+          "b0": "spectral", "b2": "spectral", "b5": "spectral", "b10": "spectral"}       # bands of features.BANDS
 
 
 def setup(X, y, subject, feature_names, in_train, in_val, in_test):
@@ -58,13 +66,19 @@ def reset():
 
 
 def family_of(name):
-    # mean_ay → amplitude, jerk_gx → dynamics, mean_anorm → norm
-    return "norm" if name.endswith("norm") else FAMILY[name.split("_")[0]]
+    # mean_ay → amplitude, jerk_gx → dynamics, mean_anorm → norm, b20_450_emg1 → spectral;
+    # a prefix the course does not know (a feature added by a project) → "other"
+    if name.endswith("norm"):
+        return "norm"
+    prefix = name.split("_")[0]
+    if prefix in FAMILY:
+        return FAMILY[prefix]
+    return "spectral" if re.fullmatch(r"b[0-9.]+", prefix) else "other"
 
 
 def sensor_of(name):
-    # the channel after the "_": a… = accelerometer, g…/w… = gyroscope
-    return "accelerometer" if name.split("_")[1] in ("ax", "ay", "az", "anorm") else "gyroscope"
+    # the channel after the last "_": a… = accelerometer, g…/w… = gyroscope
+    return "accelerometer" if name.rsplit("_", 1)[1] in ("ax", "ay", "az", "anorm") else "gyroscope"
 
 
 def columns(features):
@@ -113,10 +127,10 @@ def run(name, model="forest", features="all", split="subject", **parameters):
     m = build(model, parameters).fit(X[train_rows][:, cols], y[train_rows])      # 3 4
     f1_train = f1_score(y[train_rows], m.predict(X[train_rows][:, cols]), average="macro")
     per_class = f1_score(y[val_rows], m.predict(X[val_rows][:, cols]), average=None,   # 5 6
-                         labels=list(range(len(LABEL_NAMES))), zero_division=0)
+                         labels=list(range(len(class_names()))), zero_division=0)
     nodes, kib, comparisons = cost(m, cols, val_rows)                            # 7
     log.loc[name] = [model, features if isinstance(features, str) else "+".join(features), len(cols), f1_train,   # 8
-                     per_class.mean(), f1_train - per_class.mean(), LABEL_NAMES[int(per_class.argmin())], nodes, kib, comparisons]
+                     per_class.mean(), f1_train - per_class.mean(), class_names()[int(per_class.argmin())], nodes, kib, comparisons]
     SETTINGS[name] = (model, features, parameters, split)
     print(f"{name}: macro-F1 training {f1_train:.3f} · validation {per_class.mean():.3f} · {kib:.1f} KiB")
     return m
@@ -144,13 +158,13 @@ def confusion(m, name):
     """Confusion matrix of a model on the validation people, each row divided by its total."""
     cols = columns(SETTINGS[name][1])
     matrix = confusion_matrix(D["y"][D["val"]], m.predict(D["X"][D["val"]][:, cols]),
-                              labels=list(range(len(LABEL_NAMES))), normalize="true")
+                              labels=list(range(len(class_names()))), normalize="true")
     fig, ax = plt.subplots(figsize=(5.5, 4.5))
     ax.imshow(matrix, cmap="Blues", vmin=0, vmax=1)
-    for r in range(len(LABEL_NAMES)):
-        for c in range(len(LABEL_NAMES)):
+    for r in range(len(class_names())):
+        for c in range(len(class_names())):
             ax.text(c, r, f"{matrix[r, c]:.2f}", ha="center", va="center", color="white" if matrix[r, c] > 0.5 else "black")
-    ax.set_xticks(range(len(LABEL_NAMES)), LABEL_NAMES, rotation=30); ax.set_yticks(range(len(LABEL_NAMES)), LABEL_NAMES)
+    ax.set_xticks(range(len(class_names())), class_names(), rotation=30); ax.set_yticks(range(len(class_names())), class_names())
     ax.set(xlabel="predicted phase", ylabel="true phase", title=f"{name}: validation people, share of each row")
     plt.show()
 
@@ -172,12 +186,12 @@ def final_test(name):
 def test_report():
     """After final_test: confusion matrix (counts) and recall, precision, F1 per phase on the test people."""
     true, predicted = D["y"][D["test"]], FINAL["predicted"]
-    matrix = confusion_matrix(true, predicted, labels=list(range(len(LABEL_NAMES))))
-    display(pd.DataFrame(matrix, index=[f"true {n}" for n in LABEL_NAMES], columns=[f"pred. {n}" for n in LABEL_NAMES]))
+    matrix = confusion_matrix(true, predicted, labels=list(range(len(class_names()))))
+    display(pd.DataFrame(matrix, index=[f"true {n}" for n in class_names()], columns=[f"pred. {n}" for n in class_names()]))
     recall = np.diag(matrix) / np.maximum(matrix.sum(axis=1), 1)
     precision = np.diag(matrix) / np.maximum(matrix.sum(axis=0), 1)
     f1 = np.where(recall + precision > 0, 2 * recall * precision / np.maximum(recall + precision, 1e-12), 0)
-    display(pd.DataFrame({"windows": matrix.sum(axis=1), "recall": recall, "precision": precision, "F1": f1}, index=LABEL_NAMES).round(2))
+    display(pd.DataFrame({"windows": matrix.sum(axis=1), "recall": recall, "precision": precision, "F1": f1}, index=class_names()).round(2))
     print(f"accuracy {np.trace(matrix) / matrix.sum():.3f} · macro-F1 = mean of the F1 column = {f1.mean():.3f}")
 
 
@@ -190,6 +204,6 @@ def show_window_features(who, k):
     stats, channels = ["mean", "min", "max", "rms", "std", "iqr", "jerk", "zcr"], ["ax", "ay", "az", "gx", "gy", "gz"]
     value = dict(zip(D["names"], D["X"][row]))
     grid = pd.DataFrame([[value.get(f"{s}_{c}", np.nan) for c in channels] for s in stats], index=stats, columns=channels)
-    print(f"{who}, window {k} ({part} people) · true phase: {LABEL_NAMES[D['y'][row]]}")
+    print(f"{who}, window {k} ({part} people) · true phase: {class_names()[D['y'][row]]}")
     display(grid.round(2))
     print("norms:", {n: round(float(v), 2) for n, v in value.items() if n.endswith("norm")})

@@ -149,18 +149,16 @@ class DatasetSpec:
 
 
 def _tug() -> DatasetSpec:
-    from iomtlab.config import (FULL_SCALE, LABEL_NAMES, SENSOR_CHANNELS, TARGET_HZ, WINDOW_SHIFT,
-                                WINDOW_SIZE)
-    by_dev = {d: (v["acc"],) * 3 + (v["gyro"],) * 3 for d, v in FULL_SCALE.items()}
+    """The dataset of config.py: every field comes from a constant of config.py."""
+    from iomtlab import config as c
+    by_dev = {d: tuple(v[k] for k in c.CHANNEL_SCALE) for d, v in c.FULL_SCALE.items()}
     return DatasetSpec(
-        name="tug", channels=tuple(SENSOR_CHANNELS), classes=tuple(LABEL_NAMES),
-        fs_hz=TARGET_HZ, window=WINDOW_SIZE, step=WINDOW_SHIFT, full_scale=by_dev, device="sp",
-        units=("m/s²",) * 3 + ("rad/s",) * 3, sample_bits=16,
-        triads=((0, 1, 2), (3, 4, 5)), triad_names=("a", "w"),
-        short=("ax", "ay", "az", "gx", "gy", "gz"),
-        class_short=("seduto", "si alza", "cammina", "gira", "si siede"),
-        work_dir=None,
-        source="Matey-Sanz, Casteleyn e Granell, Data in Brief 51, 2023; Zenodo 8398688")
+        name=c.DATASET_NAME, channels=tuple(c.SENSOR_CHANNELS), classes=tuple(c.LABEL_NAMES),
+        fs_hz=c.TARGET_HZ, window=c.WINDOW_SIZE, step=c.WINDOW_SHIFT, full_scale=by_dev, device=c.DEVICE,
+        units=tuple(c.CHANNEL_UNITS), sample_bits=c.SAMPLE_BITS,
+        triads=tuple(tuple(t) for t in c.TRIADS), triad_names=tuple(c.TRIAD_NAMES),
+        short=tuple(c.CHANNEL_SHORT), class_short=tuple(c.CLASS_SHORT),
+        work_dir=None, source=c.DATASET_SOURCE)
 
 
 #: The dataset of the labs: phone and watch, 6 channels, 5 TUG phases, 1 s windows at 50 Hz.
