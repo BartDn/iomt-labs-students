@@ -15,8 +15,8 @@ run(...) follows the 8 steps of Lab 3: 1 input 2 split 3 build 4 fit 5 predict 6
           a class of your own (an nn.Module), or "forest" / "tree" (scikit-learn, as in Lab 3,
           on the features of Lab 2 (52 for TUG): max_depth, n_estimators, min_samples_leaf, class_weight).
 Networks: Adam, cross-entropy weighted by inverse class frequency (class_weights), epochs,
-lr, batch, seed; input scaled by "full scale" (train.to_input) or "standard" (mean and std
-of each channel on the training people), optionally augmented (augment, training batches only).
+lr, batch, seed; input scaled by "full scale" (train.to_input), "standard" (mean and std
+of each channel on the training people) or a scaling added with register_scaling, optionally augmented (augment, training batches only).
 final_test retrains a row on training + validation people (folds 1-4: for "cnn" with the
 defaults this is train.fit_reference) and scores the test people (fold 0) once.
 """
@@ -47,7 +47,7 @@ except ImportError:                      # outside a notebook: print instead
 
 __all__ = ["setup", "reset", "log", "LIMITS", "MODELS", "AUGMENT", "run", "show_log", "plot_log", "curves",
            "confusion", "final_test", "test_report", "scores_on_test", "fits", "register_augment", "grid",
-           "test_by_group"]
+           "test_by_group", "register_scaling", "SCALINGS"]
 
 #: The networks of Parts 2, 3 and 4: name -> constructor. "forest" and "tree" are scikit-learn (step 3).
 MODELS = {"cnn": ExampleCNN, "lstm": LSTMNet, "cnn+lstm": DeepConvLSTM}
@@ -55,6 +55,15 @@ MODELS = {"cnn": ExampleCNN, "lstm": LSTMNet, "cnn+lstm": DeepConvLSTM}
 AUGMENT = ("rotate", "scale", "jitter")
 #: Augmentations added by a project with register_augment: name -> function of a batch (B, C, T) at full scale.
 EXTRA_AUGMENT = {}
+def _standard(x_train):
+    """The built-in scaling: mean and standard deviation of each channel over the training windows."""
+    mean, std = x_train.mean(dim=(0, 2), keepdim=True), x_train.std(dim=(0, 2), keepdim=True)
+    return lambda x: (x - mean) / std
+
+
+#: Input scalings applied after the division by the full scale: name -> fit(x_train) returning transform(x).
+#: "standard" is built in; a project adds its own with register_scaling.
+SCALINGS = {"standard": _standard}
 #: The node of Part 5. Assumption, not a datasheet: 64 KiB for the model (as in Lab 3), 10 KiB of RAM
 #: (class 1 of RFC 7228), 1 M MACs per window.
 LIMITS = {"KiB": 64, "RAM KiB": 10, "MACs": 1_000_000}
@@ -80,15 +89,44 @@ CURVES = {}          # name of a row -> loss and validation macro-F1 of every ep
 FINAL = {}           # filled by final_test: the test is used once
 
 
+def _scale_all(x, rows):
+    """Every scaling fitted on the windows rows only: (inputs by name, transforms by name, mean, std)."""
+    T = {n: fit(x[rows]) for n, fit in SCALINGS.items()}
+    mean, std = x[rows].mean(dim=(0, 2), keepdim=True), x[rows].std(dim=(0, 2), keepdim=True)
+    return {"full scale": x, **{n: t(x) for n, t in T.items()}}, T, mean, std
+
+
 def setup(W, in_train, in_val, in_test, device=None):
-    """Store the windows (as network input), the phases, the subjects and the three masks of people."""
+    """Store the windows (as network input), the phases, the subjects and the three masks of people.
+
+    The input of a network is X divided by the full scale (train.to_input), then one of the scalings of SCALINGS,
+    fitted on the training windows only: D["inputs"][name] for every name, D["transform"][name] to apply the same
+    scaling to an augmented batch.
+    """
     x = to_input(W["X"], device)
     tr = np.asarray(in_train)
-    mean, std = x[tr].mean(dim=(0, 2), keepdim=True), x[tr].std(dim=(0, 2), keepdim=True)
+    inputs, T, mean, std = _scale_all(x, tr)
     D.clear()
-    D.update(x=x, inputs={"full scale": x, "standard": (x - mean) / std}, mean=mean, std=std,
+    D.update(x=x, inputs=inputs, transform=T, mean=mean, std=std,
              y=np.asarray(W["y"]), subject=np.asarray(W["subject"]), X_raw=W["X"],
              train=tr, val=np.asarray(in_val), test=np.asarray(in_test))
+
+
+def register_scaling(name, fit):
+    """Add an input scaling: fit takes the training windows (N, C, T), already divided by the full scale, and
+    returns a function transform(x) that maps windows (N, C, T) to windows of the same shape.
+
+    The statistics come from the training windows only, because fit sees nothing else. After
+    register_scaling("minmax", fit), run(..., scaling="minmax") trains and scores on that input; with augment,
+    transform is applied to every augmented batch. Whatever transform does, the node must do too: write it in
+    the report. Registered before or after setup.
+    """
+    if name in ("full scale", "standard"):
+        raise ValueError(f"{name!r} is a built-in scaling")
+    SCALINGS[name] = fit
+    if "x" in D:                                     # setup already called: fit it now on the training windows
+        t = fit(D["x"][D["train"]])
+        D["transform"][name], D["inputs"][name] = t, t(D["x"])
 
 
 def reset():
@@ -185,8 +223,8 @@ def fit(m, rows, a, watch=None):
         for xb, yb in loader:
             if augment:                                              # a new transformation at every batch
                 xb = augment_batch(xb, augment)
-                if a["scaling"] == "standard":
-                    xb = (xb - D["mean"]) / D["std"]
+                if a["scaling"] != "full scale":
+                    xb = D["transform"][a["scaling"]](xb)
             opt.zero_grad()                                          # forget the last gradient
             loss = loss_fn(m(xb), yb)                                # forward and loss
             loss.backward()                                          # backward: the gradients
@@ -227,8 +265,9 @@ def run(name, model="cnn", epochs=15, lr=1e-3, batch=64, class_weights=True, see
         augment=(), **parameters):
     """One experiment: 1 input 2 split 3 build 4 fit 5 predict 6 macro-F1 7 cost 8 a row in the log."""
     augment = (augment,) if isinstance(augment, str) else tuple(augment or ())
-    if [g for g in augment if g not in AUGMENT and g not in EXTRA_AUGMENT] or scaling not in ("full scale", "standard"):
-        raise ValueError(f"augment takes {AUGMENT + tuple(EXTRA_AUGMENT)}; scaling is 'full scale' or 'standard'")
+    if [g for g in augment if g not in AUGMENT and g not in EXTRA_AUGMENT] or scaling not in D.get("inputs", {}):
+        raise ValueError(f"augment takes {AUGMENT + tuple(EXTRA_AUGMENT)}; scaling takes {list(D.get('inputs', {}))} "
+                         f"(call setup first; add one with register_scaling)")
     if name in log.index:
         print(f"note: «{name}» was already in the log; its row is replaced")
     a = dict(epochs=epochs, lr=lr, batch=batch, class_weights=class_weights, seed=seed, scaling=scaling, augment=augment)
@@ -281,14 +320,14 @@ def test_by_group(name, folds):
     """
     model, a, parameters = SETTINGS[name]
     subject = D["subject"].astype(str)
-    saved = {k: D[k] for k in ("train", "val", "test", "inputs", "mean", "std")}
+    saved = {k: D[k] for k in ("train", "val", "test", "inputs", "transform", "mean", "std")}
     rows = []
     try:
         for i, people in enumerate(folds):
             out = np.isin(subject, people)
             x = D["x"]
-            mean, std = x[~out].mean(dim=(0, 2), keepdim=True), x[~out].std(dim=(0, 2), keepdim=True)
-            D.update(inputs={"full scale": x, "standard": (x - mean) / std}, mean=mean, std=std)   # statistics without g
+            inputs, T, mean, std = _scale_all(x, ~out)                  # every scaling fitted without g
+            D.update(inputs=inputs, transform=T, mean=mean, std=std)
             m = build(model, parameters, a["seed"])
             fit(m, ~out, a)
             f1 = f1_score(D["y"][out], scores(m, out, a).argmax(1), average="macro",
