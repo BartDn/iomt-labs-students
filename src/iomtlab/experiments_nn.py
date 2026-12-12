@@ -236,13 +236,24 @@ def fit(m, rows, a, watch=None):
     return losses, f1s
 
 
+#: Windows per forward pass when scoring: a large network (a teacher at the size of its paper) on every window at
+#: once would need its activations for all of them in memory.
+EVAL_BATCH = 1024
+
+
+def logits_in_batches(m, x, batch=None):
+    """The logits of m on the tensor x (N, C, T), EVAL_BATCH windows at a time, without gradients."""
+    batch = batch or EVAL_BATCH
+    with torch.no_grad():
+        return torch.cat([m(x[i:i + batch]) for i in range(0, len(x), batch)])
+
+
 def scores(m, rows, a):
     """5 The five scores of every window in rows: softmax of the logits, or predict_proba of the forest."""
     if isinstance(m, TREES):
         return m.predict_proba(features()[rows])
     m.eval()                                                         # evaluation mode, no gradients
-    with torch.no_grad():
-        return torch.softmax(m(D["inputs"][a["scaling"]][rows]), dim=1).numpy()
+    return torch.softmax(logits_in_batches(m, D["inputs"][a["scaling"]][rows]), dim=1).numpy()
 
 
 def macro_f1(m, rows, a):

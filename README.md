@@ -66,6 +66,12 @@ Si scrive solo in questi quattro file:
 La prima cella di `progetto.ipynb` chiama `check_fork()`: una riga per controllo,
 tutte devono passare prima della consegna.
 
+I passi 1–7 e 9 sono uguali per tutti i gruppi (split per gruppo, test usato una
+volta, i limiti del nodo e i quattro test, il confronto fra template dalla
+letteratura, reti del corso e grid search). Il passo 8 è vostro: le tecniche di
+ottimizzazione le scegliete dalla letteratura (passo 0b), gli esperimenti li
+decidono le due o tre **domande di ricerca** scritte alla fine del passo 0 (0c).
+
 Un esempio svolto per intero, su un altro dataset (MotionSense), è nel branch
 `tutorial-motionsense`, file `project/tutorial.ipynb`, già eseguito: si legge
 anche da GitHub. Le slide che lo spiegano passo per passo sono in
