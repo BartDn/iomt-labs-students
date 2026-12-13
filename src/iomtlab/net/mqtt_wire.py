@@ -36,8 +36,7 @@ def encode_remaining_length(x: int) -> bytes:
         raise ValueError(f"{x} è fuori da 0 .. 268 435 455")
     out = bytearray()
     while True:
-        b, x = x % 128, x // 128                 # stacco i 7 bit meno significativi
-        # se resta qualcosa accendo il bit 7: segue un altro byte
+        b, x = x % 128, x // 128
         out.append(b | 0x80 if x else b)
         if not x:
             return bytes(out)
@@ -51,12 +50,12 @@ def remaining_length(buf: bytes, i: int = 1) -> tuple[int, int]:
     needed (malformed packet).
     """
     value, mult = 0, 1
-    for n in range(1, 5):                        # al massimo quattro byte
+    for n in range(1, 5):
         if i + n - 1 >= len(buf):
             raise ValueError("il buffer finisce dentro la Remaining Length")
         b = buf[i + n - 1]
-        value += (b & 0x7F) * mult               # i 7 bit bassi valgono mult: 1, 128, 128², ...
-        if not b & 0x80:                         # bit 7 spento: questo era l'ultimo byte
+        value += (b & 0x7F) * mult
+        if not b & 0x80:
             return value, n
         mult *= 128
     raise ValueError("Remaining Length malformata: più di quattro byte")
@@ -65,10 +64,10 @@ def remaining_length(buf: bytes, i: int = 1) -> tuple[int, int]:
 @dataclass(frozen=True)
 class Packet:
     """One MQTT control packet found in a stream."""
-    type: int        # da 1 a 15
-    flags: int       # i bit 3-0 del primo byte
-    rl_bytes: int    # byte occupati dalla Remaining Length
-    size: int        # il pacchetto intero, intestazione fissa compresa
+    type: int        # 1..15
+    flags: int       # bits 3-0 of byte 1
+    rl_bytes: int    # bytes of the Remaining Length
+    size: int        # whole packet
 
     @property
     def name(self) -> str:
@@ -89,16 +88,14 @@ def split_packets(stream: bytes) -> list[Packet]:
     out, i = [], 0
     while i < len(stream):
         try:
-            # la Remaining Length parte dal secondo byte del pacchetto
             rl, n = remaining_length(stream, i + 1)
         except ValueError:
             break
-        size = 1 + n + rl                        # primo byte, byte della lunghezza, resto del pacchetto
-        if i + size > len(stream):               # pacchetto troncato in fondo: lo lascio fuori
+        size = 1 + n + rl
+        if i + size > len(stream):
             break
-        # il tipo sta nei 4 bit alti del primo byte, i flag nei 4 bassi
         out.append(Packet(stream[i] >> 4, stream[i] & 0x0F, n, size))
-        i += size                                # salto al pacchetto successivo
+        i += size
     return out
 
 
@@ -108,7 +105,5 @@ def publish_size(topic_len: int, payload_len: int, qos: int = 0) -> int:
     fixed header (1 + Remaining Length) + topic (2 + topic_len)
     + packet identifier (2, only if qos > 0) + payload.
     """
-    # tutto quello che segue l'intestazione fissa: topic con i suoi 2 byte di lunghezza,
-    # packet identifier solo con QoS 1 e 2, e il payload
     rest = 2 + topic_len + (2 if qos else 0) + payload_len
     return 1 + len(encode_remaining_length(rest)) + rest

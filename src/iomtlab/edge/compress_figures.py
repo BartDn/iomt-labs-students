@@ -52,7 +52,7 @@ def plot_bits_f1(bits, f1, reference=None, ax=None):
         ax.legend(frameon=False, fontsize="small")
     ax.set_xlabel("bit per peso")
     ax.set_ylabel("macro-F1")
-    ax.invert_xaxis()                        # da 8 bit verso 2: sempre meno informazione
+    ax.invert_xaxis()                        # 8 → 2 bits
     ax.set_xticks(sorted(bits))
     _clean(ax)
     fig.tight_layout()

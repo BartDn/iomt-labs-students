@@ -125,14 +125,14 @@ def run_fedavg(model0, X, y, clients, X_te, y_te, rounds: int = 20, epochs: int 
         g_state = {k: v.clone() for k, v in glob.state_dict().items()}
         states, ns = [], []
         for k, (xk, yk) in enumerate(data):
-            m = copy.deepcopy(glob)                          # giù: il modello globale
+            m = copy.deepcopy(glob)                          # down: global model
             _local_epochs(m, xk, yk, epochs, batch, lr, seed + 1000 * r + k)
             s = m.state_dict()
-            if bits == 8:                                    # su: la differenza in int8
+            if bits == 8:                                    # up: int8 update
                 s = dequantize_delta(quantize_delta(s, g_state, 8), g_state)
             states.append(s)
             ns.append(len(yk))
-        glob.load_state_dict((aggregate or fedavg)(states, ns))   # la media pesata con n_k
+        glob.load_state_dict((aggregate or fedavg)(states, ns))
         sent += per_round
         hist.append((r, _f1(glob, X_te, y_te), sent))
     return hist
@@ -186,7 +186,7 @@ def run_dsgd(model0, X, y, clients, W, X_te, y_te, rounds: int = 20, epochs: int
         for k, (xk, yk) in enumerate(data):
             _local_epochs(models[k], xk, yk, epochs, batch, lr, seed + 1000 * r + k)
         states = [{k: v.clone() for k, v in m.state_dict().items()} for m in models]
-        for i, m in enumerate(models):                       # la media con i vicini
+        for i, m in enumerate(models):
             new = {}
             for key, ref in states[i].items():
                 if not torch.is_floating_point(ref):

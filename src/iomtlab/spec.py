@@ -1,22 +1,8 @@
-"""The description of a dataset in one object, and the dataset the library is working on.
+"""The active dataset: a DatasetSpec built from config.py at import, returned by active().
 
-Every lab works on the TUG dataset (Matey-Sanz et al., 2023), and that is
-the default: nothing changes for the labs. A final project describes its own
-dataset with a DatasetSpec and activates it at the start of the notebook:
-
-    from iomtlab.spec import DatasetSpec, use
-    MIO = DatasetSpec(name="ecg", channels=("ecg",), classes=("N", "V", "A"),
-                      fs_hz=100.0, window=200, step=100, full_scale=(5.0,),
-                      units=("mV",), sample_bits=12, work_dir="projects/ecg/work")
-    use(MIO)
-
-From then on the functions that need the number of channels, classes or
-samples, the full scale, the class names or the files of work/ read them
-from active(): the models, train.to_input, the features, the cuts and the
-costs of Labs 5-7, the metrics and the figures. What is not covered:
-signal.build_windows and the loading functions read the TUG CSV files (a
-project writes its own loader), and federated learning (Lab 9, optional) is not part
-of the project template.
+Models, train.to_input, features, cuts, costs, metrics and figures read channels, classes, window,
+full scale and work/ from active(). signal.build_windows and the loading functions read the TUG
+files only: a project has its own loader. use() and using() swap the active dataset (tests).
 """
 from __future__ import annotations
 
@@ -30,29 +16,24 @@ __all__ = ["DatasetSpec", "TUG", "use", "active", "using", "short_label"]
 
 @dataclass(frozen=True)
 class DatasetSpec:
-    """A dataset of windows (W, T, C) with one class per window.
+    """A dataset of windows (W, T, C), one class per window.
 
-    name        short identifier, used in messages and file names.
-    channels    one name per channel, in the order of the last axis of X.
-    classes     one name per class; the label of a window is the index.
-    fs_hz       sampling rate of the windows, Hz.
-    window      samples per window, T.
-    step        samples between the starts of two windows.
-    full_scale  the declared full scale of each channel, in its unit: the
-                network input is X / full_scale, clipped to [-1, 1]. A
-                constant of the sensor, not a statistic of the data. A dict
-                {device: tuple} if the dataset has more than one device.
-    units       one unit per channel, for the axes of the figures.
-    sample_bits bits per raw sample on the node: the raw window is
-                window x channels x sample_bits bits.
-    triads      groups of three channels of the same vector sensor (indices),
-                for the orientation-free norm features; () if there are none.
-    triad_names one short name per triad, used in the feature names.
-    short       short channel names for the feature names (default: channels).
-    class_short short class names for the figures (default: classes).
-    work_dir    the folder of windows.npz, split.json, models/, curve.json.
-    device      the key of full_scale to use when it is a dict.
-    source      where the data come from: reference, licence, version.
+    name        identifier for messages and file names
+    channels    channel names, in the order of the last axis of X
+    classes     class names; a label is the index
+    fs_hz       sampling rate, Hz
+    window      samples per window (T); step: samples between window starts
+    full_scale  declared full scale per channel (sensor constant); input = X / full_scale, clipped
+                to [-1, 1]; {device: tuple} for more devices
+    units       unit per channel (figure axes)
+    sample_bits bits per raw sample on the node
+    triads      channel indices of three-axis sensors (norm features, rotate); () if none
+    triad_names name per triad (feature names)
+    short       short channel names for features (default: channels)
+    class_short short class names for figures (default: classes)
+    work_dir    folder of windows.npz, split.json, models/, curve.json
+    device      key of full_scale when it is a dict
+    source      reference, licence, version
     """
     name: str
     channels: tuple
@@ -72,7 +53,7 @@ class DatasetSpec:
     source: str = ""
     extra: dict = field(default_factory=dict)
 
-    # ── quantità derivate ────────────────────────────────────────────────
+    # ── derived ──────────────────────────────────────────────────────────
     @property
     def n_channels(self) -> int:
         return len(self.channels)
@@ -110,7 +91,7 @@ class DatasetSpec:
         return list(self.class_short or self.classes)
 
     def work(self) -> Path:
-        """The work folder, created if missing; relative paths start from the repository root."""
+        """The work folder, created if missing; relative to the repository root."""
         from iomtlab.config import REPO_ROOT
         p = Path(self.work_dir) if self.work_dir else REPO_ROOT / "work"
         if not p.is_absolute():
@@ -119,7 +100,7 @@ class DatasetSpec:
         return p
 
     def with_(self, **kw) -> "DatasetSpec":
-        """A copy with some fields changed, for example spec.with_(window=100, step=50)."""
+        """A copy with some fields changed: spec.with_(window=100, step=50)."""
         return replace(self, **kw)
 
     def check(self) -> "DatasetSpec":
@@ -149,7 +130,7 @@ class DatasetSpec:
 
 
 def _tug() -> DatasetSpec:
-    """The dataset of config.py: every field comes from a constant of config.py."""
+    """The DatasetSpec of config.py."""
     from iomtlab import config as c
     by_dev = {d: tuple(v[k] for k in c.CHANNEL_SCALE) for d, v in c.FULL_SCALE.items()}
     return DatasetSpec(
@@ -161,24 +142,24 @@ def _tug() -> DatasetSpec:
         work_dir=None, source=c.DATASET_SOURCE)
 
 
-#: The dataset of the labs: phone and watch, 6 channels, 5 TUG phases, 1 s windows at 50 Hz.
+#: The dataset of config.py (TUG in the labs; the name stays the same in a fork).
 TUG = _tug().check()
 _ACTIVE = [TUG]
 
 
 def use(spec: DatasetSpec | None) -> DatasetSpec:
-    """Make spec the dataset of the library (None: back to TUG); returns it after check()."""
+    """Make spec the active dataset (None: back to config.py); return it after check()."""
     _ACTIVE[0] = (spec or TUG).check()
     return _ACTIVE[0]
 
 
 def active() -> DatasetSpec:
-    """The dataset the library is working on: TUG unless use() changed it."""
+    """The active dataset: the one of config.py unless use() changed it."""
     return _ACTIVE[0]
 
 
 def short_label(name: str) -> str:
-    """The short name of class name in the active dataset (class_short), else name itself."""
+    """class_short of name in the active dataset, else name."""
     S = active()
     m = dict(zip(S.classes, S.class_names()))
     return m.get(str(name), str(name))
@@ -186,7 +167,7 @@ def short_label(name: str) -> str:
 
 @contextlib.contextmanager
 def using(spec: DatasetSpec):
-    """with using(spec): ... — spec active only inside the block (tests, comparisons)."""
+    """with using(spec): spec is active inside the block only."""
     old = _ACTIVE[0]
     use(spec)
     try:

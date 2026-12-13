@@ -40,7 +40,7 @@ def coverage_by_subject(sets, y_true, subjects) -> pd.Series:
     """Coverage of the sets for each subject, as a Series indexed by subject, sorted by name."""
     sets = np.asarray(sets, dtype=bool)
     y_true = np.asarray(y_true, dtype=np.int64)
-    hit = sets[np.arange(len(y_true)), y_true]     # vero dove l'insieme contiene la classe vera
+    hit = sets[np.arange(len(y_true)), y_true]
     s = pd.Series(hit.astype(float), index=np.asarray(subjects, dtype=object).astype(str))
     return s.groupby(level=0).mean().sort_index()
 
@@ -62,10 +62,10 @@ def routing_table(p_cal, y_cal, p_test, y_test, alphas, server_pred=None) -> pd.
     rows = []
     for a in alphas:
         qh = conformal_quantile(s_cal, a)
-        S = (1.0 - p_test) <= qh                    # l'insieme: le classi con 1 - p <= q̂
+        S = (1.0 - p_test) <= qh
         size = S.sum(1)
-        single = size == 1                          # qui decide il nodo
-        local = S.argmax(1)                         # la classe del singoletto
+        single = size == 1                          # decided on the node
+        local = S.argmax(1)
         hit = S[np.arange(len(y_test)), y_test]
         r = {"alpha": float(a), "qhat": float(qh), "coverage": float(hit.mean()),
              "mean_size": float(size.mean()), "q": float(single.mean()),
@@ -136,11 +136,11 @@ def link_load(q, decisions_per_s: float = 2.0, class_bits: int | None = None,
     from iomtlab.spec import active
     S = active()
     class_bits = class_bits or S.class_bits
-    forward_bits = forward_bits or S.window_bits + S.n_classes   # la finestra e la maschera dell'insieme
+    forward_bits = forward_bits or S.window_bits + S.n_classes   # window + set mask
     q = np.asarray(q, dtype=np.float64)
     a_dec = 8 * radio.air_bytes(int(math.ceil(class_bits / 8)))
     a_fwd = 8 * radio.air_bytes(int(math.ceil(forward_bits / 8)))
-    bit_s = decisions_per_s * (q * a_dec + (1.0 - q) * a_fwd)   # media per nodo
+    bit_s = decisions_per_s * (q * a_dec + (1.0 - q) * a_fwd)   # mean per node
     nodes = np.floor(usable_fraction * rate_bps / bit_s)
     if q.ndim == 0:
         return {"bit_s": float(bit_s), "nodes": float(nodes)}

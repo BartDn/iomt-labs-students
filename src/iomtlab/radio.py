@@ -1,10 +1,4 @@
-"""IEEE 802.15.4 frames: one convention for every lab, the same as the theory.
-
-A frame carries at most 127 bytes (PSDU). With 11 bytes of MAC header and
-footer, at most 116 bytes are useful; with the 6 bytes of synchronisation
-header and PHY header on the air, every frame costs 17 bytes on top of its
-payload. 250 kbit/s, 240 nJ per bit (iomtlab.config.ENERGY).
-"""
+"""IEEE 802.15.4 frames: 127 B PSDU, 116 B useful, 17 B overhead per frame on the air; 250 kbit/s, 240 nJ/bit."""
 from __future__ import annotations
 
 import math
@@ -14,10 +8,10 @@ from iomtlab.config import ENERGY
 __all__ = ["PSDU_B", "PAYLOAD_B", "OVERHEAD_B", "PHY_B", "RATE_BPS", "frames", "air_bytes",
            "air_time_s", "air_energy_J"]
 
-PSDU_B = 127          #: byte di una trama 802.15.4
-PAYLOAD_B = 116       #: byte utili per trama, tolte le intestazioni MAC
-OVERHEAD_B = 17       #: byte in più per trama sull'aria: MAC (11) e fisico (6)
-PHY_B = 6             #: preambolo, delimitatore e intestazione fisica, fuori dai 127
+PSDU_B = 127          #: bytes of an 802.15.4 frame
+PAYLOAD_B = 116       #: useful bytes per frame
+OVERHEAD_B = 17       #: MAC (11) + PHY (6) bytes per frame
+PHY_B = 6             #: preamble, SFD, PHY header
 RATE_BPS = ENERGY["rate_lowpower_bps"]
 
 

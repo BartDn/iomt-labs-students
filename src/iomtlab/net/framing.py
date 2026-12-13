@@ -26,10 +26,10 @@ def frame(payload: bytes) -> bytes:
 
     Raises ValueError if the payload is longer than MAX_PAYLOAD bytes.
     """
-    if len(payload) > MAX_PAYLOAD:           # con 2 byte di lunghezza non posso annunciare più di 65535 byte
+    if len(payload) > MAX_PAYLOAD:
         raise ValueError(f"payload di {len(payload)} byte: con 2 byte di lunghezza "
                          f"il massimo è {MAX_PAYLOAD}")
-    return HEADER.pack(len(payload)) + bytes(payload)    # scrivo la lunghezza e poi il payload
+    return HEADER.pack(len(payload)) + bytes(payload)
 
 
 def read_frame(sock) -> bytes | None:
@@ -41,10 +41,9 @@ def read_frame(sock) -> bytes | None:
     """
     def exactly(n: int, at_boundary: bool) -> bytes | None:
         buf = bytearray()
-        while len(buf) < n:                          # continuo a leggere finché non ho n byte
-            chunk = sock.recv(n - len(buf))          # recv può restituire meno di quanto chiedo
-            if not chunk:                            # b"" vuol dire che l'altro lato ha chiuso
-                # se ha chiuso fra due frame è una chiusura pulita, altrimenti è un errore
+        while len(buf) < n:
+            chunk = sock.recv(n - len(buf))          # may return fewer bytes
+            if not chunk:                            # peer closed
                 if at_boundary and not buf:
                     return None
                 raise ConnectionError(f"flusso chiuso dopo {len(buf)} byte "
@@ -52,8 +51,8 @@ def read_frame(sock) -> bytes | None:
             buf += chunk
         return bytes(buf)
 
-    head = exactly(HEADER.size, at_boundary=True)    # prima leggo i 2 byte di lunghezza
+    head = exactly(HEADER.size, at_boundary=True)
     if head is None:
         return None
-    (n,) = HEADER.unpack(head)                       # li decodifico come intero big-endian
-    return exactly(n, at_boundary=False) if n else b""   # poi leggo esattamente n byte di payload
+    (n,) = HEADER.unpack(head)
+    return exactly(n, at_boundary=False) if n else b""

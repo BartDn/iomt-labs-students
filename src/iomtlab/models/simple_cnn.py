@@ -34,7 +34,7 @@ class SimpleCNN(nn.Module):
                  n_filters: int = 64, kernel_size: int = 10,
                  hidden: int = 256, dropout: float = 0.0):
         super().__init__()
-        from iomtlab.spec import active      # canali, classi e campioni del dataset attivo
+        from iomtlab.spec import active
         S = active()
         in_channels = in_channels or S.n_channels
         num_classes = num_classes or S.n_classes
@@ -46,33 +46,22 @@ class SimpleCNN(nn.Module):
         self.fc2 = nn.Linear(hidden, num_classes)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = self.relu(self.conv(x))          # banco di filtri e rettificazione: (B, 64, T)
-        x = self.pool(x).flatten(1)          # media su tutta la finestra: un'energia per filtro, (B, 64)
-        x = self.drop(self.relu(self.fc1(x)))  # il classificatore sulle 64 energie
-        return self.fc2(x)                   # un logit per classe
+        x = self.relu(self.conv(x))          # (B, 64, T)
+        x = self.pool(x).flatten(1)          # (B, 64)
+        x = self.drop(self.relu(self.fc1(x)))
+        return self.fc2(x)
 
     @torch.no_grad()
     def frequency_response(self, n_fft: int = 256, fs: float = TARGET_HZ
                            ) -> tuple[np.ndarray, np.ndarray]:
-        """Magnitude response of the learned filters, as (freqs, H).
-
-        freqs is (n_fft//2+1,) in Hz, H is (n_filters, n_channels, n_fft//2+1).
-        After training the filters concentrate on the bands where the gait
-        energy is.
-        """
-        w = self.conv.weight.detach().cpu().numpy()  # i coefficienti dei filtri: (F, C, K)
-        # la risposta in ampiezza è il modulo della DFT dei coefficienti
+        """(freqs (n_fft//2+1,) Hz, H (n_filters, n_channels, n_fft//2+1)): magnitude response of the filters."""
+        w = self.conv.weight.detach().cpu().numpy()  # (F, C, K)
         H = np.abs(np.fft.rfft(w, n=n_fft, axis=-1))
-        freqs = np.fft.rfftfreq(n_fft, d=1.0 / fs)   # asse delle frequenze in Hz
+        freqs = np.fft.rfftfreq(n_fft, d=1.0 / fs)
         return freqs, H
 
     def stages(self):
-        """The forward as (name, callable) pairs, in order; composed they give forward.
-
-        edge.split_model cuts only at these boundaries. forward contains a
-        flatten(1) that is not a module, so nn.Sequential(*children) would
-        give wrong pieces.
-        """
+        """The forward as (name, callable) pairs (flatten is not a module); edge.split_model cuts here."""
         return [
             ("conv", lambda x: self.relu(self.conv(x))),
             ("pool", lambda x: self.pool(x).flatten(1)),

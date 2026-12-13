@@ -36,15 +36,15 @@ def dirichlet_partition(y, n_clients: int, beta: float = 0.5,
     rng = np.random.default_rng(seed)
     idx = [[] for _ in range(n_clients)]
     for k in np.unique(y):
-        pos = np.where(y == k)[0]            # le righe della classe k
-        rng.shuffle(pos)                     # le mescolo, così ogni client ne riceve un sottoinsieme a caso
-        w = rng.dirichlet([beta] * n_clients)   # quota della classe k per ogni client
-        cuts = (np.cumsum(w)[:-1] * len(pos)).astype(int)   # trasformo le quote in punti di taglio
+        pos = np.where(y == k)[0]
+        rng.shuffle(pos)
+        w = rng.dirichlet([beta] * n_clients)   # share of class k per client
+        cuts = (np.cumsum(w)[:-1] * len(pos)).astype(int)
         for i, part in enumerate(np.split(pos, cuts)):
             idx[i].extend(part.tolist())
     parts = [np.array(sorted(i), dtype=np.int64) for i in idx]
 
-    # se un client è rimasto sotto il minimo gli sposto righe dal client più grande
+    # top up clients below the minimum from the largest
     moved = 0
     pool = int(np.argmax([len(p) for p in parts]))
     for i, p in enumerate(parts):
@@ -53,7 +53,6 @@ def dirichlet_partition(y, n_clients: int, beta: float = 0.5,
             parts[pool] = parts[pool][:-1]
             moved += 1
 
-    # controllo che ogni riga sia finita in esattamente un client
     flat = np.concatenate(parts) if parts else np.array([], dtype=np.int64)
     if len(flat) != len(y) or len(np.unique(flat)) != len(y):
         raise AssertionError("una riga è finita in due client, o in nessuno")

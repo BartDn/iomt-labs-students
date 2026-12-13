@@ -1,13 +1,5 @@
-"""The reference split and the four networks of Lab 4, trained with one recipe.
-
-Lab 3 writes the split; Lab 4 trains the four networks and saves them in
-work/models; Labs 5 to 8 read them back with reference_model.
-
-The recipe, the same for every network: seed fixed before the network is
-built (so the initial weights are fixed too), 15 epochs, batches of 64,
-Adam with learning rate 1e-3, cross-entropy weighted by inverse class
-frequency; training on folds 1-4, test on fold 0.
-"""
+"""Reference split and the four networks of Lab 4, one recipe: seed before building, 15 epochs, batch 64,
+Adam 1e-3, weighted cross-entropy; folds 1-4 train, fold 0 test."""
 from __future__ import annotations
 
 import time
@@ -19,27 +11,21 @@ from iomtlab.config import REPO_ROOT
 __all__ = ["REFERENCE_SPLIT", "MODELS_DIR", "MODEL_NAMES", "RECIPE", "save_reference_split",
            "build_model", "register_model", "fit_reference", "reference_model", "make_loader", "train_windows"]
 
-#: Where Lab 3 writes the folds: 5 subject folds, seed 0.
+#: 5 subject folds, seed 0 (Lab 3).
 REFERENCE_SPLIT = REPO_ROOT / "work" / "split.json"
-#: Where Lab 4 writes the four trained networks.
+#: Trained networks of Lab 4.
 MODELS_DIR = REPO_ROOT / "work" / "models"
-#: The four networks of Lab 4, from the smallest to the largest.
+#: Smallest to largest.
 MODEL_NAMES = ["simple_cnn", "example_cnn", "bottleneck_cnn", "deepconvlstm"]
 
 EPOCHS, BATCH, LR, SEED = 15, 64, 1e-3, 0
-#: The course recipe in one place. The seed must be set (set_seed) before the
-#: network is built: it fixes the initial weights too.
+#: The course recipe; set_seed before building the network.
 RECIPE = {"seed": SEED, "epochs": EPOCHS, "batch": BATCH, "lr": LR,
           "class_weights": "inverse_freq"}
 
 
 def save_reference_split(groups, path=None, k: int = 5, seed: int = 0) -> dict:
-    """Write the reference split, k subject folds with seed, and return it as load_split does.
-
-    The folds are those of evaluation.subject_folds(groups, k, seed), stored
-    as lists of subjects. path defaults to split.json in the work folder of the
-    active dataset (REFERENCE_SPLIT, work/split.json, for TUG).
-    """
+    """Write k folds of groups (evaluation.subject_folds, seed) to work/split.json; return them as load_split."""
     from iomtlab.evaluation import subject_folds
     from iomtlab.io import load_split, save_split
     groups = np.asarray(groups, dtype=object).astype(str)
@@ -49,14 +35,12 @@ def save_reference_split(groups, path=None, k: int = 5, seed: int = 0) -> dict:
     return load_split(p)
 
 
-#: Networks added by a project with register_model: name -> constructor.
+#: name -> constructor, added with register_model.
 _REGISTERED: dict = {}
 
 
 def register_model(name: str, factory) -> None:
-    """Make factory(**kw) -> nn.Module available as name to build_model, fit_reference and
-    reference_model, with the same recipe as the reference networks. The names of
-    MODEL_NAMES cannot be replaced."""
+    """Make factory(**kw) -> nn.Module available as name (not one of MODEL_NAMES)."""
     if name in MODEL_NAMES:
         raise ValueError(f"{name} è una rete di riferimento del corso: scegli un altro nome")
     _REGISTERED[name] = factory
@@ -83,14 +67,7 @@ def make_loader(x, y, batch: int = BATCH, shuffle: bool = True, seed: int = SEED
 
 def train_windows(model, X, y, epochs: int = EPOCHS, seed: int = SEED,
                   class_weights: bool = True, device: str | None = None) -> list[float]:
-    """Train model on windows X (W, T, C) in physical units with the recipe; return the losses.
-
-    The same steps as fit_reference after the network is built: loader with
-    batches of 64 shuffled by seed, cross-entropy weighted by inverse class
-    frequency, Adam 1e-3. For the same initial weights as fit_reference, call
-    set_seed(seed) before building the network. device chooses the full
-    scale of the input ("sw" for the watch of TUG; None: the default).
-    """
+    """Train model on X (W, T, C) in physical units with the recipe; losses per epoch. device: full scale."""
     from iomtlab.train.data import to_input
     from iomtlab.train.loops import fit, inverse_freq_weights
     loader = make_loader(to_input(X, device), y, seed=seed)
@@ -100,15 +77,9 @@ def train_windows(model, X, y, epochs: int = EPOCHS, seed: int = SEED,
 
 def fit_reference(name: str, W=None, epochs: int = EPOCHS, class_weights: bool = True,
                   seed: int = SEED, save: bool = True, split=None, **model_kw) -> dict:
-    """Train network name with the recipe on folds 1-4 and test it on fold 0.
+    """Train name with the recipe on folds 1-4, test on fold 0; save to work/models/<name>.pt.
 
-    W are the reference windows (loaded if None). model_kw change the
-    architecture, for example width=(16, 32, 32). With save the network is
-    written to work/models/<name>.pt, with its cost profile and results.
-
-    Returns a dict with model, losses (one per epoch), seconds (training
-    time), logits and pred on the test windows, and results (macro_f1,
-    accuracy, per_class_f1, config).
+    Returns model, losses, seconds, logits and pred on the test windows, results.
     """
     import torch
     from iomtlab.io import save_model
@@ -118,7 +89,7 @@ def fit_reference(name: str, W=None, epochs: int = EPOCHS, class_weights: bool =
     from iomtlab.evaluation import confusion_report
     W = W if W is not None else load_reference_windows()
     tr, te = train_test_masks(W["subject"], split)
-    set_seed(seed)                               # prima di costruire la rete: fissa anche i pesi iniziali
+    set_seed(seed)                               # fixes the initial weights
     model = build_model(name, **model_kw)
     t0 = time.perf_counter()
     losses = train_windows(model, W["X"][tr], W["y"][tr], epochs, seed, class_weights)

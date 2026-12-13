@@ -1,13 +1,8 @@
-"""Random forests in Lab 3: cross-validated predictions and the cost on a node.
+"""Forests (Lab 3): cross-validated predictions and cost on a node.
 
-A forest is stored on a microcontroller as arrays, one entry per node:
-feature index, threshold, left and right child. Tabanelli, Tagliavini and
-Benini (IEEE TCAD 41(11), 2022, Table V) measure 16 bytes per node in this
-form, against 24 bytes per node with the trees unrolled into if-else code.
-A decision walks one path per tree, one comparison per internal node.
-
-Every function takes the folds as boolean (train_mask, test_mask) pairs, as
-iomtlab.evaluation yields them.
+On a microcontroller a forest is stored as arrays (feature, threshold, left, right): 16 B per node
+(Tabanelli, Tagliavini and Benini, IEEE TCAD 41(11), 2022, Table V). A decision walks one path per tree.
+Folds are (train_mask, test_mask) pairs, as iomtlab.evaluation yields them.
 """
 from __future__ import annotations
 
@@ -21,25 +16,18 @@ from iomtlab.evaluation import macro_f1
 __all__ = ["BYTES_PER_NODE", "cross_predict", "forest_cost", "features_cost",
            "mdi_orders", "evaluate_forest"]
 
-#: Bytes per node of a forest stored as arrays (Tabanelli et al., 2022).
+#: Tabanelli et al., 2022.
 BYTES_PER_NODE = 16
 
 
 def cross_predict(make_model, X, y, folds):
-    """Cross-validated predictions: a new model per fold, every row predicted once.
-
-    make_model() returns an unfitted scikit-learn classifier; folds yields
-    boolean (train_mask, test_mask) pairs whose test masks cover the rows.
-    Returns (pred, scores): pred (n,) the prediction of each row by the
-    model that did not train on it, scores (k,) the macro-F1 of each fold.
-    Raises ValueError if a row is never in test.
-    """
+    """(pred (n,), macro-F1 per fold): a new make_model() per fold; every row predicted once."""
     X = np.asarray(X)
     y = np.asarray(y, dtype=np.int64)
     pred = np.full(len(y), -1, dtype=np.int64)
     scores = []
     for tr, te in folds:
-        m = make_model().fit(X[tr], y[tr])      # un modello nuovo, addestrato solo sulla piega
+        m = make_model().fit(X[tr], y[tr])
         pred[te] = m.predict(X[te])
         scores.append(macro_f1(y[te], pred[te]))
     if (pred < 0).any():
@@ -48,13 +36,7 @@ def cross_predict(make_model, X, y, folds):
 
 
 def forest_cost(forest, X=None) -> dict:
-    """What a fitted forest costs on a node.
-
-    Returns a dict with trees, nodes (all nodes, leaves included), leaves,
-    max_depth (deepest tree), bytes (nodes x BYTES_PER_NODE) and, if X is
-    given, mean_comparisons: comparisons per decision averaged over the
-    rows of X, one per internal node on the path of every tree.
-    """
+    """Dict: trees, nodes (leaves included), leaves, max_depth, bytes; with X, mean comparisons per decision."""
     trees = [e.tree_ for e in forest.estimators_]
     nodes = int(sum(t.node_count for t in trees))
     leaves = int(sum(t.n_leaves for t in trees))
@@ -63,38 +45,26 @@ def forest_cost(forest, X=None) -> dict:
            "bytes": nodes * BYTES_PER_NODE}
     if X is not None:
         path, _ = forest.decision_path(np.asarray(X, dtype=np.float32))
-        visited = np.asarray(path.sum(1)).ravel()          # nodi visitati, foglie comprese
-        out["mean_comparisons"] = float((visited - len(trees)).mean())   # una foglia per albero non confronta
+        visited = np.asarray(path.sum(1)).ravel()
+        out["mean_comparisons"] = float((visited - len(trees)).mean())   # leaves do not compare
     return out
 
 
 def _ops_per_feature(T: int) -> dict:
-    """Operations of one feature on one channel of T samples, by prefix.
-
-    The convention of the theory (block 1.1; make_b2_method_figs.feature_cost):
-    an addition, a multiplication, a comparison or a multiply-add counts 1, a
-    sort of n values counts floor(n log2 n). Each feature is counted alone.
-    """
+    """Operations of one feature on T samples (block 1.1): +, ×, comparison, MAC count 1; a sort n log2 n."""
     return {
-        "mean": T + 1,                        # T somme e una divisione
-        "min": T, "max": T,                   # un confronto per campione
-        "rms": 2 * T + 2,                     # quadrati e somme, divisione e radice
-        "std": 3 * T + 2,                     # scarti, quadrati, somme, divisione e radice
-        "iqr": int(T * math.log2(T)),         # l'ordinamento
-        "jerk": 3 * (T - 1) + 1,              # differenze, moduli, somme, divisione
-        "zcr": 2 * T + 1 + T + (T - 1) + (T - 1),   # media e scarti, segni, cambi, conteggio
+        "mean": T + 1,
+        "min": T, "max": T,
+        "rms": 2 * T + 2,
+        "std": 3 * T + 2,
+        "iqr": int(T * math.log2(T)),         # sort
+        "jerk": 3 * (T - 1) + 1,
+        "zcr": 2 * T + 1 + T + (T - 1) + (T - 1),
     }
 
 
 def features_cost(names, T: int | None = None) -> int:
-    """Operations per window of the features in names, on windows of T samples.
-
-    names are those of iomtlab.features (mean_ax, std_wnorm, ...). The norm
-    of a sensor, 5 operations per sample, is counted once even when both its
-    mean and its std are requested. The 52 features of Lab 2 cost 7410
-    operations on 50 samples, as in the theory. Raises ValueError on a name
-    with an unknown prefix.
-    """
+    """Operations per window of the features names on T samples; each norm (5 per sample) counted once."""
     if T is None:
         from iomtlab.spec import active
         T = active().window
@@ -102,12 +72,12 @@ def features_cost(names, T: int | None = None) -> int:
     total, norms = 0, set()
     for n in names:
         prefix = n.split("_")[0]
-        if n.endswith("norm"):                # mean_anorm, std_anorm, mean_wnorm, std_wnorm
+        if n.endswith("norm"):
             sensor = n.split("_")[1][0]
             if sensor not in norms:
                 norms.add(sensor)
-                total += 5 * T                # la norma, campione per campione
-            total += per[prefix]              # media o deviazione standard della norma
+                total += 5 * T                # the norm
+            total += per[prefix]
             continue
         if prefix not in per:
             raise ValueError(f"feature sconosciuta: {n}")
@@ -122,33 +92,21 @@ def _forest(n_trees, max_depth, seed):
 
 
 def mdi_orders(X, y, folds, n_trees: int = 50, seed: int = 0) -> list:
-    """Features ordered by impurity importance (MDI), computed on the training part of each fold.
-
-    Choosing features on the test part would leak it into the model. Returns
-    one array of column indices per fold, most important first.
-    """
+    """Per fold, feature indices by impurity importance (MDI) on the training part, most important first."""
     X = np.asarray(X)
     y = np.asarray(y, dtype=np.int64)
     out = []
     for tr, _ in folds:
         rf = _forest(n_trees, None, seed).fit(X[tr], y[tr])
-        out.append(np.argsort(rf.feature_importances_)[::-1])   # dalla più importante
+        out.append(np.argsort(rf.feature_importances_)[::-1])
     return out
 
 
 def evaluate_forest(X, y, names, folds, n_trees: int, max_depth=None, k=None,
                     orders=None, seed: int = 0) -> dict:
-    """One forest configuration on every fold: score and cost on the node.
+    """One forest configuration on every fold (a list): macro-F1, std and mean cost on the node.
 
-    n_trees trees of depth at most max_depth (None: grown to pure leaves),
-    on the k most important features of each fold (None: all of them).
-    folds must be a list, since it is read more than once; orders are the
-    per-fold feature orders of mdi_orders, computed here if k is set and
-    orders is None.
-
-    Returns a dict with n_trees, max_depth, k, macro_f1 and f1_std (over
-    folds), and the means over folds of nodes, bytes, mean_comparisons and
-    feature_ops (features_cost of the features kept).
+    k: the k most important features of each fold (orders from mdi_orders; None: all).
     """
     X = np.asarray(X)
     y = np.asarray(y, dtype=np.int64)

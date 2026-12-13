@@ -1,17 +1,13 @@
-"""Lab 3 tools: run one experiment per line, keep a log, test once.
+"""Experiments on features and forests (Lab 3, baseline of the project).
 
-Call setup(...) once with the table and the three groups of people, then:
-
+    setup(...)                 # once: feature table and the three groups of people
     run(name, model="forest", features="all", split="subject", **parameters)
     show_log(), plot_log(), confusion(model, name)
-    final_test(name)   # once, on the test people
-    test_report()
-    show_window_features(who, k)
-    reset()            # empty the log and start again
+    final_test(name)           # once, on the test people
+    test_report(), show_window_features(who, k), reset()
 
-Every run trains on the training people, scores on the validation people
-(macro-F1), measures the cost of the model on a node (16 B per node,
-Tabanelli et al., 2022) and writes one row in `log`.
+run trains on the training people, scores macro-F1 on the validation people, costs the model on a node
+(16 B per node, Tabanelli et al., 2022) and writes one row in log.
 """
 from __future__ import annotations
 
@@ -29,7 +25,7 @@ from iomtlab.spec import active
 
 
 def class_names():
-    """The class names of the active dataset (spec.use): the TUG phases unless a project changed it."""
+    """Class names of the active dataset."""
     return list(active().classes)
 
 try:
@@ -39,13 +35,13 @@ except ImportError:                      # outside a notebook: print instead
 
 __all__ = ["setup", "reset", "log", "run", "show_log", "plot_log", "confusion", "final_test", "test_report", "show_window_features"]
 
-# the data of the lab, filled by setup()
+# filled by setup()
 D = {}
-# one row per experiment (the same object for the whole session: never reassigned)
+# one row per experiment; never reassigned
 log = pd.DataFrame(columns=["model", "features", "n features", "F1 training", "F1 validation", "gap",
                             "worst class", "nodes", "KiB", "comparisons"])
-SETTINGS = {}        # name of a row → (model, features, parameters, split), to retrain it in final_test
-FINAL = {}           # filled by final_test: the test is used once
+SETTINGS = {}        # row → (model, features, parameters, split), for final_test
+FINAL = {}           # filled by final_test
 
 FAMILY = {"mean": "amplitude", "min": "amplitude", "max": "amplitude", "rms": "amplitude", "corr": "cross_axis", "sma": "norm",
           "std": "dispersion", "iqr": "dispersion", "jerk": "dynamics", "zcr": "dynamics", "fdom": "spectral", "sent": "spectral",
@@ -58,16 +54,15 @@ def setup(X, y, subject, feature_names, in_train, in_val, in_test):
 
 
 def reset():
-    """Start again: empty the log and forget the settings and the final test (the data stay as given to setup)."""
-    log.drop(log.index, inplace=True)          # same object, emptied: the notebook's log stays linked
+    """Empty the log, the settings and the final test; keep the data."""
+    log.drop(log.index, inplace=True)          # same object
     SETTINGS.clear()
     FINAL.clear()
     print("log emptied: you can start again")
 
 
 def family_of(name):
-    # mean_ay → amplitude, jerk_gx → dynamics, mean_anorm → norm, b20_450_emg1 → spectral;
-    # a prefix the course does not know (a feature added by a project) → "other"
+    # mean_ay → amplitude, jerk_gx → dynamics, mean_anorm → norm, b20_450_emg1 → spectral; unknown → "other"
     if name.endswith("norm"):
         return "norm"
     prefix = name.split("_")[0]
@@ -77,7 +72,7 @@ def family_of(name):
 
 
 def sensor_of(name):
-    # the channel after the last "_": a… = accelerometer, g…/w… = gyroscope
+    # channel after the last "_": a… accelerometer, g…/w… gyroscope
     return "accelerometer" if name.rsplit("_", 1)[1] in ("ax", "ay", "az", "anorm") else "gyroscope"
 
 
@@ -110,7 +105,7 @@ def build(model, parameters):
 
 
 def cost(m, cols, rows):
-    """7 Cost on a node: nodes, KiB (16 B per node), comparisons per window (questions on one path, all trees)."""
+    """7 Cost: nodes, KiB (16 B per node), comparisons per window (one path per tree)."""
     trees = m.estimators_ if hasattr(m, "estimators_") else [m]
     nodes = sum(t.tree_.node_count for t in trees)
     comparisons = sum(t.decision_path(D["X"][rows][:, cols]).sum(axis=1).mean() - 1 for t in trees)
@@ -118,7 +113,7 @@ def cost(m, cols, rows):
 
 
 def run(name, model="forest", features="all", split="subject", **parameters):
-    """One experiment: 1 columns 2 split 3 build 4 fit 5 predict 6 macro-F1 7 cost 8 a row in the log."""
+    """One experiment, one row in the log."""
     X, y = D["X"], D["y"]
     if name in log.index:
         print(f"note: «{name}» was already in the log; its row is replaced")
@@ -142,7 +137,7 @@ def show_log():
 
 
 def plot_log(limit_kib=64):
-    """Validation macro-F1 against memory, one dot per experiment, with the node limit."""
+    """Validation macro-F1 against KiB, one dot per row, with the node limit."""
     fig, ax = plt.subplots(figsize=(8, 4.5))
     ax.scatter(log["KiB"].astype(float), log["F1 validation"].astype(float), color="tab:blue", zorder=3)
     for name, row in log.iterrows():
@@ -155,7 +150,7 @@ def plot_log(limit_kib=64):
 
 
 def confusion(m, name):
-    """Confusion matrix of a model on the validation people, each row divided by its total."""
+    """Row-normalised confusion matrix on the validation people."""
     cols = columns(SETTINGS[name][1])
     matrix = confusion_matrix(D["y"][D["val"]], m.predict(D["X"][D["val"]][:, cols]),
                               labels=list(range(len(class_names()))), normalize="true")
@@ -170,7 +165,7 @@ def confusion(m, name):
 
 
 def final_test(name):
-    """Part 5, once: retrain the settings of a row on training + validation, score the test people."""
+    """Once: retrain row name on training + validation, score the test people."""
     assert not FINAL, "the test set is used once: final_test was already called"
     model, features, parameters, split = SETTINGS[name]
     assert split == "subject", f"{name} was scored with a random split: choose a row split by subject"
@@ -184,7 +179,7 @@ def final_test(name):
 
 
 def test_report():
-    """After final_test: confusion matrix (counts) and recall, precision, F1 per phase on the test people."""
+    """After final_test: confusion matrix and recall, precision, F1 per class on the test people."""
     true, predicted = D["y"][D["test"]], FINAL["predicted"]
     matrix = confusion_matrix(true, predicted, labels=list(range(len(class_names()))))
     display(pd.DataFrame(matrix, index=[f"true {n}" for n in class_names()], columns=[f"pred. {n}" for n in class_names()]))

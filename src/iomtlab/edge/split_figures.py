@@ -70,7 +70,7 @@ def plot_cut_energy(costs: dict, axes=None):
         el = np.array([r["e_link_J"] for r in rows]) * 1e3
         ax.bar(x, en, color=BLU, label="calcolo sul nodo")
         ax.bar(x, el, bottom=en, color=ARANCIO, label="radio")
-        k = int(np.argmin(en + el))                 # il taglio di energia minima
+        k = int(np.argmin(en + el))
         ax.bar([k], [en[k] + el[k]], fill=False, edgecolor=ROSSO, lw=2)
         ax.text(k, (en[k] + el[k]) * 1.04, f"{en[k] + el[k]:.3f}", ha="center", va="bottom",
                 color=ROSSO, fontsize="small")

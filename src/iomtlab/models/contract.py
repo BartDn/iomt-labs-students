@@ -1,28 +1,10 @@
-"""The contract of a model designed by a project, and its check.
+"""check_model(model): the contract of a model for Labs 4-7.
 
-A model goes into the chain of Labs 4-7 if:
-
-1. forward takes (B, C, T) and returns logits (B, K), with C, T, K of the
-   active dataset (spec.active());
-2. it declares its stages with stages(): an ordered list of (name, function),
-   each taking the output of the previous one, whose composition is the
-   whole network. The boundaries between stages are the possible cuts of
-   Lab 6 (edge.split_model, edge.cuts.cut_profile);
-3. every layer with parameters is counted by models.cost: Conv1d, Linear,
-   LSTM, GRU, or a module with a method macs_per_window(inp, out) -> int.
-   Normalisations are not counted, by convention. Otherwise layer_profile,
-   the four tests and the cuts underestimate the model;
-4. it is registered with train.register_model(name, factory), so that
-   fit_reference(name) trains it with the course recipe.
-
-What works on any model that respects the contract: quantize_state and
-int8_bytes (on Conv1d and Linear; the weights of LSTM and GRU stay in float32
-and int8_bytes counts them at 4 bytes), prune_magnitude (Conv1d and Linear), train_student (distillation), four_tests,
-split_model, cut_profile, run_split, train_exit, the calibration and the
-sets of Lab 7. What does not: edge.compress.shrink_example_cnn, the
-structured pruning of Lab 5, is written for ExampleCNN.
-
-check_model(model) runs the checks and returns one row per check.
+1. forward: (B, C, T) → logits (B, K), with C, T, K of the active dataset;
+2. stages(): ordered (name, function) whose composition is the network (cuts of Lab 6);
+3. every layer with parameters counted by models.cost (Conv1d, Linear, LSTM, GRU, or macs_per_window);
+4. registered with train.register_model(name, factory).
+shrink_example_cnn works on ExampleCNN only.
 """
 from __future__ import annotations
 
@@ -33,7 +15,7 @@ __all__ = ["check_model"]
 
 
 def check_model(model: nn.Module, atol: float = 1e-5) -> list[tuple[str, str, str]]:
-    """Check the contract on model; rows (status, what, detail), status PASS, AVVISO or FALLITO."""
+    """Rows (status, what, detail); status PASS, AVVISO or FALLITO."""
     from iomtlab.edge.compress import dequantize_state, int8_bytes, quantize_state
     from iomtlab.edge.cuts import cut_profile
     from iomtlab.edge.split import split_model

@@ -1,9 +1,4 @@
-"""The data of Labs 4 to 8: the windows of Lab 2, the folds of Lab 3, the network input.
-
-Every lab from 4 on trains on the subjects of folds 1-4 of work/split.json
-and tests on the five subjects of fold 0. The files are rebuilt when they are
-missing, so a lab can run without the earlier ones.
-"""
+"""Windows, folds and network input (Labs 4-8, project). The TUG files are rebuilt when missing."""
 from __future__ import annotations
 
 import numpy as np
@@ -14,25 +9,22 @@ from iomtlab.config import REPO_ROOT
 __all__ = ["WINDOWS_FILE", "load_reference_windows", "reference_split", "train_test_masks",
            "to_input", "logits_of"]
 
-#: The windows of the phone, 50 samples with step 25, in physical units.
+#: TUG phone windows, physical units.
 WINDOWS_FILE = REPO_ROOT / "work" / "windows.npz"
 
 
 def load_reference_windows(path=None, device: str = "sp") -> dict:
-    """The windows of work/windows.npz, built with signal.build_windows if the file is missing.
+    """The windows of work/windows.npz: dict with X (W, T, C) float32, y, subject, purity.
 
-    Returns a dict with X (W, 50, 6) float32 in physical units, y (W,)
-    int64, subject (W,) strings and purity (W,). With a project dataset
-    active (spec.use), the file is windows.npz in its work folder, written by
-    the project loader; it is not rebuilt here.
+    For TUG the file is built if missing; for any other dataset it must come from the loader.
     """
     from pathlib import Path
-    from iomtlab.spec import TUG, active
+    from iomtlab.spec import active
     S = active()
     p = Path(path or S.work() / "windows.npz")
-    if not p.exists() and S is not TUG:
-        raise FileNotFoundError(f"{p} non c'è: esegui prima il loader del progetto «{S.name}» "
-                                f"(projects/.../loader.py), che scrive le finestre con io.save_windows")
+    if not p.exists() and S.name != "tug":
+        raise FileNotFoundError(f"{p} non c'è: esegui prima project/loader.py (passo 2), che scrive le finestre "
+                                f"con io.save_windows")
     if not p.exists():
         from iomtlab.io import save_windows
         from iomtlab.signal import build_windows
@@ -44,11 +36,7 @@ def load_reference_windows(path=None, device: str = "sp") -> dict:
 
 
 def reference_split(path=None, subjects=None) -> dict:
-    """The folds of work/split.json; written with train.compare.save_reference_split if missing.
-
-    subjects, the subject of each window, is needed only to write the file;
-    by default they are read from the reference windows.
-    """
+    """The folds of work/split.json, written by save_reference_split if missing (subjects: from the windows)."""
     from pathlib import Path
     from iomtlab.io import load_split
     from iomtlab.spec import active
@@ -70,14 +58,8 @@ def train_test_masks(subject, split=None, test_fold: int = 0):
 
 
 def to_input(X, device: str | None = None) -> torch.Tensor:
-    """Windows (W, T, C) in physical units to the network input (W, C, T), float32.
-
-    Each channel is divided by the declared full scale of the sensor
-    (8 g, 1000 deg/s on the phone) and clipped to [-1, 1]: a constant known
-    on the device, not a statistic of the dataset, so the node can apply it
-    too (no leakage). The full scale is that of the active dataset,
-    for device if it has more than one ("sp" by default for TUG).
-    """
+    """Windows (W, T, C) in physical units → network input (W, C, T) float32: each channel divided by its
+    full scale (active dataset, device) and clipped to [-1, 1]."""
     from iomtlab.spec import active
     X = np.asarray(X, dtype=np.float32)
     fs = np.asarray(active().scale(device), dtype=np.float32)
@@ -90,10 +72,7 @@ def to_input(X, device: str | None = None) -> torch.Tensor:
 
 @torch.no_grad()
 def logits_of(model, X, batch: int = 512, device: str | None = None) -> np.ndarray:
-    """Logits (W, K) of model on windows X: (W, T, C) in physical units, or a tensor (W, C, T).
-
-    device chooses the full scale for windows in physical units ("sw" for the watch of TUG).
-    """
+    """Logits (W, K) of model on X: (W, T, C) in physical units (scaled for device), or a tensor (W, C, T)."""
     x = X if isinstance(X, torch.Tensor) else to_input(X, device)
     model.eval()
     return torch.cat([model(x[i:i + batch]) for i in range(0, len(x), batch)]).numpy()
