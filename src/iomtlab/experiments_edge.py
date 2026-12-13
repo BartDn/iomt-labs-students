@@ -23,6 +23,7 @@ show_log() and plot_pareto() show it as a column.
 """
 from __future__ import annotations
 
+import math
 import time
 
 import numpy as np
@@ -44,7 +45,7 @@ try:
 except ImportError:                      # outside a notebook: print instead
     display = print
 
-__all__ = ["TECHNIQUE", "add_row", "table", "show_log", "distill", "EarlyExit", "Fn", "split_stages", "train_exits", "exit_macs", "exit_shares",
+__all__ = ["TECHNIQUE", "add_row", "table", "show_log", "distill", "EarlyExit", "EXIT_RULES", "max_rule", "entropy_rule", "Fn", "split_stages", "train_exits", "exit_macs", "exit_shares",
            "exit_positions", "plot_exit_positions",
            "pareto_front", "plot_pareto", "break_even_rate", "NODE_SOURCES"]
 
@@ -240,19 +241,40 @@ def _exit_head(h, classes):
     return nn.Sequential(Fn(lambda z: z.flatten(2).mean(2)), nn.Linear(h.shape[1], classes))
 
 
+def max_rule(p, tau):
+    """Exit rule of Lab 5: the window leaves when its highest score is at least tau."""
+    return p.max(1).values >= tau
+
+
+def entropy_rule(p, tau):
+    """Exit rule on the entropy of the scores (BranchyNet, Teerapittayanon et al., ICPR 2016, uses a threshold on
+    the entropy): the window leaves when 1 - H(p) / log K is at least tau, so tau stays in [0, 1] as for max_rule."""
+    h = -(p * p.clamp_min(1e-12).log()).sum(1)
+    return 1 - h / math.log(p.shape[1]) >= tau
+
+
+#: Exit rules by name: rule(p, tau) with p (B, K) the softmax of one exit returns a bool (B,), True = leave here.
+EXIT_RULES = {"max": max_rule, "entropy": entropy_rule}
+
+
 class EarlyExit(nn.Module):
     """A trained network with extra exits after some of its stages.
 
     backbone  a trained network: the MyCNN of the course, or any class with a stages() method (split_stages)
     after     the stages followed by an exit, counted from 0; default: every stage but the last
               (MyCNN: (0, 1), after block 1 and after block 2, as in Lab 5)
-    Each exit is a head (_exit_head): mean over time → Linear(maps → K). The backbone is frozen: only the heads are
-    trained (train_exits), so the last exit is the backbone as it is. A window leaves at the first exit whose highest
-    score is at least tau; otherwise it goes on. On a node the later stages run only for the windows that go on; here
-    every stage runs on every window and forward keeps, window by window, the scores of the exit that decided.
+    head      how an exit is built: head(h, classes) -> nn.Module, with h the output of the stage for one window
+              (shape (1, maps, T) or (1, F)); the module takes that output and returns (B, classes) logits.
+              Default _exit_head: mean over time → Linear(maps → K)
+    rule      when a window leaves: a name of EXIT_RULES ("max", "entropy") or rule(p, tau) -> bool (B,), with p the
+              softmax (B, K) of one exit. Default "max", as in Lab 5
+    The backbone is frozen: only the heads are trained (train_exits), so the last exit is the backbone as it is.
+    A window leaves at the first exit where rule is True; otherwise it goes on. On a node the later stages run only
+    for the windows that go on; here every stage runs on every window and forward keeps, window by window, the scores
+    of the exit that decided. exit_macs counts the heads layer by layer (Conv1d, Linear, LSTM, GRU).
     """
 
-    def __init__(self, backbone, tau=0.7, classes=None, after=None):
+    def __init__(self, backbone, tau=0.7, classes=None, after=None, head=None, rule="max"):
         super().__init__()
         stages, final = split_stages(backbone)
         self.backbone, self.tau = backbone, tau
@@ -263,7 +285,17 @@ class EarlyExit(nn.Module):
                              f"is the backbone's own output")
         self.blocks, self.final = nn.ModuleList(stages), final
         outs = _probe(stages)
-        self.heads = nn.ModuleList([_exit_head(outs[i], classes) for i in self.after])
+        self.heads = nn.ModuleList([(head or _exit_head)(outs[i], classes) for i in self.after])
+        if isinstance(rule, str):
+            if rule not in EXIT_RULES:
+                raise ValueError(f"rule {rule!r}: one of {list(EXIT_RULES)}, or a function rule(p, tau)")
+            rule = EXIT_RULES[rule]
+        self.rule = rule
+        with torch.no_grad():
+            for i, hd in zip(self.after, self.heads):
+                z = hd(outs[i])
+                if z.shape != (1, classes):
+                    raise ValueError(f"the head after stage {i} returns {tuple(z.shape)}, not (1, {classes})")
 
     @property
     def n_exits(self):
@@ -280,11 +312,11 @@ class EarlyExit(nn.Module):
         return z + [self.final(h)]
 
     def which_exit(self, x):
-        """0 ... n_exits - 1 for every window: the first exit whose highest score is >= tau (the last if none)."""
+        """0 ... n_exits - 1 for every window: the first exit where rule is True (the last if none)."""
         z = self.exits(x)
         out = torch.full((x.shape[0],), self.n_exits - 1, dtype=torch.long)
         for k in reversed(range(self.n_exits - 1)):                   # the earliest sure exit wins
-            out[torch.softmax(z[k], 1).max(1).values >= self.tau] = k
+            out[self.rule(torch.softmax(z[k], 1), self.tau)] = k
         return out, z
 
     def forward(self, x):
@@ -306,7 +338,7 @@ def train_exits(model, epochs=30, lr=1e-2, batch=64, seed=0, augment=None, scali
     set_seed(seed)
     for p in model.backbone.parameters():                            # frozen: no gradient, no step
         p.requires_grad_(False)
-    model.heads.apply(lambda m: m.reset_parameters() if isinstance(m, nn.Linear) else None)
+    model.heads.apply(lambda m: m.reset_parameters() if hasattr(m, "reset_parameters") else None)
     loader = make_loader(en.D["inputs"]["full scale"][rows], en.D["y"][rows], batch=batch, seed=seed)
     loss_fn = nn.CrossEntropyLoss(weight=inverse_freq_weights(en.D["y"][rows]))
     opt = torch.optim.Adam(model.heads.parameters(), lr=lr)          # only the heads learn
@@ -346,7 +378,8 @@ def exit_macs(model):
     x = torch.zeros(1, active().n_channels, active().window)
     stage, h = _macs_of(list(model.blocks), x)
     (final,), _ = _macs_of([model.final], h)
-    heads = [hd[-1].in_features * hd[-1].out_features for hd in model.heads]   # the Linear of each head
+    outs = _probe(list(model.blocks))
+    heads = [_macs_of([hd], outs[i])[0][0] for i, hd in zip(model.after, model.heads)]   # each head, layer by layer
     out, run, k = [], 0, 0
     for i, m in enumerate(stage):
         run += m
@@ -362,7 +395,8 @@ def exit_shares(model, rows="val", scaling="standard"):
     """Share of the windows of rows that leave at each exit, overall and per phase; and the mean MACs."""
     model.eval()
     n = model.n_exits
-    k, _ = model.which_exit(en.D["inputs"][scaling][_rows(rows)])
+    x = en.D["inputs"][scaling][_rows(rows)]
+    k = torch.cat([model.which_exit(x[i:i + en.EVAL_BATCH])[0] for i in range(0, len(x), en.EVAL_BATCH)])
     k, y = k.numpy(), en.D["y"][_rows(rows)]
     share = np.bincount(k, minlength=n) / len(k)
     per_phase = {list(active().classes)[c]: np.bincount(k[y == c], minlength=n) / max((y == c).sum(), 1)
@@ -373,11 +407,13 @@ def exit_shares(model, rows="val", scaling="standard"):
 
 
 @torch.no_grad()
-def exit_positions(backbone, positions, taus=(0.5, 0.7, 0.9), rows="val", scaling="standard", **train):
+def exit_positions(backbone, positions, taus=(0.5, 0.7, 0.9), rows="val", scaling="standard", head=None,
+                   rule="max", **train):
     """The analysis of where to put the exits: for each set of positions, train the heads, then for each tau
     the macro-F1 on rows, the mean MACs and the shares. Returns a DataFrame, one row per (positions, tau).
 
     positions  a list of tuples of stages, e.g. [(0,), (1,), (0, 1)] for MyCNN
+    head, rule as in EarlyExit
     **train    passed to train_exits (epochs, lr, seed, augment)
     """
     from sklearn.metrics import f1_score
@@ -386,12 +422,12 @@ def exit_positions(backbone, positions, taus=(0.5, 0.7, 0.9), rows="val", scalin
     full = layer_profile(backbone).macs
     for pos in positions:
         with torch.enable_grad():
-            m = train_exits(EarlyExit(backbone, after=pos), scaling=scaling, **train)
+            m = train_exits(EarlyExit(backbone, after=pos, head=head, rule=rule), scaling=scaling, **train)
         macs = exit_macs(m)
         for tau in taus:
             m.tau = tau
             r = exit_shares(m, rows=rows, scaling=scaling)
-            f1 = f1_score(y, m(X).argmax(1).numpy(), average="macro")
+            f1 = f1_score(y, en.logits_in_batches(m, X).argmax(1).numpy(), average="macro")
             out.append({"exits after": str(tuple(p + 1 for p in m.after)), "tau": tau, "F1": round(float(f1), 3),
                         "mean MACs": round(r["mean MACs"]), "% of backbone": round(100 * r["mean MACs"] / full, 1),
                         "shares": " / ".join(f"{v:.2f}" for v in r["share"])})
