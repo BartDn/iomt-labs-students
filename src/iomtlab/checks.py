@@ -1,9 +1,4 @@
-"""Checks for a project fork: is the dataset described, are the templates there?
-
-check_fork() is the first cell of project/progetto.ipynb. It does not judge the choices (the report
-does): it says which pieces of the project are still missing, so that the notebook is not run on the
-constants of the course or of the tutorial.
-"""
+"""check_fork(): what is still missing in a project fork (first and last cell of project/progetto.ipynb)."""
 from __future__ import annotations
 
 import ast
@@ -13,13 +8,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-#: The constants of config.py that describe a dataset: each needs an entry in CONFIG_SOURCES.
+#: Constants of config.py that need an entry in CONFIG_SOURCES.
 REQUIRED = ("TARGET_HZ", "WINDOW_SIZE", "WINDOW_SHIFT", "SENSOR_CHANNELS", "FULL_SCALE", "CHANNEL_SCALE",
             "CHANNEL_UNITS", "SAMPLE_BITS", "TRIADS", "LABEL_NAMES", "ALL_SUBJECTS", "SPECTRAL_BANDS",
             "DATASET_SOURCE")
-#: Datasets that a project cannot use: the course and the tutorial.
+#: Datasets a project cannot use: the course and the tutorial.
 TAKEN = ("tug", "motionsense")
-#: Classes of the course that do not count as templates.
+#: Course classes, not counted as templates.
 COURSE_CLASSES = ("MyCNN", "MyLSTM", "MyCNNLSTM", "ExampleCNN", "DeepConvLSTM", "LSTMNet")
 
 
@@ -35,7 +30,7 @@ def _templates(path):
 
 
 def check_fork(root=None, min_templates=2):
-    """One row per check (passed or not, and why); returns True only if every check passes."""
+    """Show one row per check (passed, detail); return True if all pass."""
     from iomtlab import config
     root = Path(root or config.REPO_ROOT)
     rows = []

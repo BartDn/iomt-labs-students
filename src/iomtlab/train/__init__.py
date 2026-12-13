@@ -1,9 +1,4 @@
-"""Training: the loop, the seeds, the class weights (Labs 4, 5, 8), and the
-reference split written by Lab 3 (train.compare).
-
-Everything lives in iomtlab.train.loops and is re-exported here, so
-notebooks write ``from iomtlab.train import fit``.
-"""
+"""Training loop, seeds, class weights, reference split (re-exported from loops, data, compare)."""
 from iomtlab.train.loops import (effective_num_weights, evaluate,
                                  first_batch_hash, fit, inverse_freq_weights,
                                  predict, set_seed, train_epoch)

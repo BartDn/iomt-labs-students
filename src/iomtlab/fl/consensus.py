@@ -43,9 +43,9 @@ def grid_graph(rows: int, cols: int) -> np.ndarray:
         for c in range(cols):
             i = r * cols + c
             if c + 1 < cols:
-                A[i, i + 1] = A[i + 1, i] = 1          # il vicino a destra
+                A[i, i + 1] = A[i + 1, i] = 1          # right
             if r + 1 < rows:
-                A[i, i + cols] = A[i + cols, i] = 1    # il vicino sotto
+                A[i, i + cols] = A[i + cols, i] = 1    # below
     return A
 
 
@@ -58,7 +58,7 @@ def metropolis_weights(A) -> np.ndarray:
     for i in range(n):
         for j in np.nonzero(A[i])[0]:
             W[i, j] = 1.0 / (1 + max(d[i], d[j]))
-        W[i, i] = 1.0 - W[i].sum()                 # il resto al nodo stesso
+        W[i, i] = 1.0 - W[i].sum()                 # self weight
     return W
 
 
@@ -81,7 +81,7 @@ def run_consensus(W, x0, iterations: int) -> np.ndarray:
     x = np.asarray(x0, dtype=np.float64).copy()
     out = [x.copy()]
     for _ in range(iterations):
-        x = W @ x                                  # ogni nodo fa la media pesata con i vicini
+        x = W @ x
         out.append(x.copy())
     return np.array(out)
 
@@ -89,7 +89,7 @@ def run_consensus(W, x0, iterations: int) -> np.ndarray:
 def disagreement(traj) -> np.ndarray:
     """Distance of every row from the true mean of row 0, relative to row 0's distance."""
     traj = np.asarray(traj, dtype=np.float64)
-    mu = traj[0].mean()                            # la media vera, quella delle letture iniziali
+    mu = traj[0].mean()                            # true mean
     d0 = np.linalg.norm(traj[0] - mu)
     return np.linalg.norm(traj - mu, axis=1) / (d0 if d0 > 0 else 1.0)
 

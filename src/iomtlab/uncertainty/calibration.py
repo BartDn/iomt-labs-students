@@ -24,11 +24,11 @@ def calibration_split(subjects, seed: int = 0,
         raise ValueError(f"servono almeno 3 soggetti, ce ne sono {len(subs)}")
     rng = np.random.default_rng(seed)
     order = subs.copy()
-    rng.shuffle(order)                       # mescolo i soggetti
+    rng.shuffle(order)
     n = len(order)
-    a = max(1, int(round(fractions[0] * n)))           # fine del gruppo di addestramento
-    b = max(a + 1, a + int(round(fractions[1] * n)))   # fine della calibrazione, almeno un soggetto
-    b = min(b, n - 1)                        # e lascio almeno un soggetto per la prova
+    a = max(1, int(round(fractions[0] * n)))           # end of train
+    b = max(a + 1, a + int(round(fractions[1] * n)))   # end of calibration
+    b = min(b, n - 1)                        # at least one test subject
     return {"train": list(order[:a]), "cal": list(order[a:b]),
             "test": list(order[b:]), "seed": seed}
 
@@ -43,14 +43,13 @@ def ece(conf, correct, n_bins: int = 15) -> float:
     """
     conf = np.asarray(conf, dtype=np.float64)
     correct = np.asarray(correct, dtype=np.float64)
-    edges = np.linspace(0.0, 1.0, n_bins + 1)   # bin di uguale larghezza fra 0 e 1
-    idx = np.digitize(conf, edges[1:-1])     # indice del bin di ogni campione
+    edges = np.linspace(0.0, 1.0, n_bins + 1)
+    idx = np.digitize(conf, edges[1:-1])
     out = 0.0
     for b in range(n_bins):
         m = idx == b
         if not m.any():
-            continue                         # i bin vuoti non contribuiscono
-        # scarto fra accuratezza e confidenza media nel bin, pesato con la quota di campioni del bin
+            continue
         out += m.mean() * abs(correct[m].mean() - conf[m].mean())
     return float(out)
 
@@ -66,13 +65,12 @@ def fit_temperature(logits, y, max_iter: int = 50) -> float:
     import torch.nn.functional as F
     z = torch.as_tensor(np.asarray(logits), dtype=torch.float32)
     t = torch.as_tensor(np.asarray(y), dtype=torch.long)
-    # ottimizzo log T, così T = exp(logT) resta positiva; parto da T = 1
+    # optimise log T from T = 1
     logT = torch.zeros(1, requires_grad=True)
     opt = torch.optim.LBFGS([logT], lr=0.1, max_iter=max_iter)
 
     def closure():
         opt.zero_grad()
-        # la cross-entropy dei logit divisi per T è la log-verosimiglianza negativa da minimizzare
         loss = F.cross_entropy(z / torch.exp(logT), t)
         loss.backward()
         return loss
@@ -84,7 +82,6 @@ def fit_temperature(logits, y, max_iter: int = 50) -> float:
 def apply_temperature(logits, T: float):
     """Softmax probabilities of logits / T, as an (N, K) numpy array."""
     z = np.asarray(logits, dtype=np.float64) / float(T)
-    # tolgo il massimo di ogni riga: la softmax non cambia e l'esponenziale non va in overflow
     z = z - z.max(axis=1, keepdims=True)
     e = np.exp(z)
     return e / e.sum(axis=1, keepdims=True)

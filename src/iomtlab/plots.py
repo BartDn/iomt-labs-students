@@ -1,8 +1,4 @@
-"""The recurring figures of the labs (the Lab 1 figures are in iomtlab.net.figures).
-
-Every function returns the matplotlib figure; none calls show() or writes to
-disk. All but plot_rounds accept ax, to compose several panels.
-"""
+"""Recurring lab figures; each returns the figure and never calls show(). All but plot_rounds accept ax."""
 from __future__ import annotations
 
 import numpy as np
@@ -11,10 +7,10 @@ __all__ = ["plot_trial", "plot_phases", "plot_intervals", "plot_agreement", "plo
            "plot_folds", "per_subject_bars", "plot_cost_accuracy", "reliability_diagram",
            "plot_rounds"]
 
-#: Background colour of each TUG phase, the same in every lab.
+#: TUG phase colours.
 PHASE_COLOURS = {"SEATED": "#EEEEEE", "STANDING_UP": "#FBE4D7", "WALKING": "#DEEBF7",
                  "TURNING": "#F8CBAD", "SITTING_DOWN": "#E2D5F0"}
-#: Short Italian name of each phase, written on the plots.
+#: Short phase names on the plots.
 PHASE_SHORT = {"SEATED": "seduto", "STANDING_UP": "si alza", "WALKING": "cammina",
                "TURNING": "gira", "SITTING_DOWN": "si siede"}
 
@@ -28,25 +24,18 @@ def _axes(ax, figsize):
 
 
 def plot_trial(df, sensor: str = "acc", ax=None):
-    """One recording: the three axes of a sensor and their norm, with the phases shaded.
-
-    df is what signal.load_execution returns; sensor is "acc" (m/s^2) or
-    "gyro" (rad/s). Time is in seconds from the first sample. Each TUG phase
-    gets its background colour (PHASE_COLOURS) and its name (PHASE_SHORT)
-    above the axes.
-    """
+    """One recording (signal.load_execution): three axes of sensor ("acc", "gyro") and the norm, phases shaded."""
     from matplotlib.transforms import blended_transform_factory
     from iomtlab.tug import phase_table
     fig, ax = _axes(ax, (10, 3.2))
     t0 = df["timestamp"].iloc[0]
-    t = (df["timestamp"] - t0).to_numpy() / 1000.0   # i timestamp sono in ms: passo ai secondi dal primo campione
-    top = blended_transform_factory(ax.transData, ax.transAxes)   # x in secondi, y in frazione dell'altezza
+    t = (df["timestamp"] - t0).to_numpy() / 1000.0   # s from the first sample
+    top = blended_transform_factory(ax.transData, ax.transAxes)
     alto = False
     for _, r in phase_table(df).iterrows():
         a, b = (r.t0 - t0) / 1000, (r.t1 - t0) / 1000
-        # una fascia colorata per fase, dal primo all'ultimo campione della fase
         ax.axvspan(a, b, color=PHASE_COLOURS.get(r.label, "white"), lw=0)
-        # il nome di una fase breve lo alterno su due righe, così i nomi vicini non si sovrappongono
+        # short phases: names on alternate rows
         alto = (not alto) and (b - a) < 0.1 * (t[-1] - t[0])
         ax.text((a + b) / 2, 1.13 if alto else 1.02, PHASE_SHORT.get(r.label, r.label),
                 transform=top, ha="center", va="bottom", fontsize="small")
@@ -54,7 +43,7 @@ def plot_trial(df, sensor: str = "acc", ax=None):
     for c, colour in zip(cols, ("#C00000", "#2E8B57", "#0070C0")):
         ax.plot(t, df[c], lw=0.9, color=colour, label=c)
     ax.plot(t, np.linalg.norm(df[cols].to_numpy(), axis=1), lw=1.2, color="#101010",
-            label="norma")                             # la norma dei tre assi
+            label="norma")
     ax.set_xlim(t[0], t[-1])
     ax.set_xlabel("tempo [s]")
     ax.set_ylabel("m/s²" if sensor == "acc" else "rad/s")
@@ -72,11 +61,7 @@ def _clean(ax):
 
 
 def plot_phases(phases_sp, phases_sw, ax=None, labels=("telefono", "orologio")):
-    """The phases of the two devices on the same time axis, one row each (Lab 2).
-
-    phases_sp and phases_sw are tug.phase_table of the phone and of the
-    watch; time is in seconds from the earliest first sample of the two.
-    """
+    """Phases (tug.phase_table) of phone and watch on one time axis, one row each (Lab 2)."""
     fig, ax = _axes(ax, (10, 1.4))
     t0 = min(phases_sp["t0"].iloc[0], phases_sw["t0"].iloc[0])
     for row, ph in enumerate((phases_sp, phases_sw)):
@@ -96,12 +81,7 @@ def plot_phases(phases_sp, phases_sw, ax=None, labels=("telefono", "orologio")):
 
 
 def plot_intervals(df_sp, df_sw, axes=None, max_ms: float = 60.0):
-    """Histograms of the intervals between consecutive timestamps of phone and watch (Lab 2).
-
-    One panel per device, counts on a log scale, bins of 1 ms up to max_ms;
-    longer intervals are counted in the last bin. The column at 0 ms is the
-    duplicate timestamps.
-    """
+    """Histograms of the timestamp intervals of phone and watch, 1 ms bins up to max_ms, log counts (Lab 2)."""
     import matplotlib.pyplot as plt
     if axes is None:
         fig, axes = plt.subplots(1, 2, figsize=(10, 3.0))
@@ -124,11 +104,7 @@ def plot_intervals(df_sp, df_sw, axes=None, max_ms: float = 60.0):
 
 
 def plot_agreement(errors_ms, agreement, ax=None, mark=None, level: float = 0.99):
-    """Label agreement of the two devices against the error added to the watch clock (Lab 2).
-
-    agreement is a share (0-1) for each error in ms; with mark (ms), a
-    vertical line where the agreement crosses level, drawn as a dotted line.
-    """
+    """Label agreement against the error added to the watch clock (ms); mark: where it crosses level (Lab 2)."""
     fig, ax = _axes(ax, (6, 3.0))
     ax.plot(errors_ms, 100 * np.asarray(agreement, dtype=float), "o-", color="#4878A8")
     if mark is not None:
@@ -168,17 +144,7 @@ def plot_window_purity(y, purity, names=None, threshold: float = 0.8, ax=None):
 
 
 def plot_folds(groups, folds, ax=None):
-    """Which subject is in which fold: one row per fold, one column per subject.
-
-    Each cell is the fraction of the subject's rows in test. With loso_folds
-    the figure is a diagonal, with subject_folds it is made of blocks; with a
-    random split over rows every cell is partly lit. The title states how
-    many (fold, subject) cells have the subject split between train and test.
-
-    groups has one subject id per data row; folds is an iterable of boolean
-    (train_mask, test_mask) over groups. Raises ValueError if a mask has the
-    wrong length, as index arrays do.
-    """
+    """Share of each subject's rows in test, one row per fold; the title counts the split subjects."""
     groups = np.asarray(groups, dtype=object).astype(str)
     subs = list(np.unique(groups))
     rows = []
@@ -188,10 +154,9 @@ def plot_folds(groups, folds, ax=None):
             raise ValueError(
                 f"maschera lunga {len(te)}, attesa {len(groups)}: "
                 f"sembrano indici invece di maschere booleane")
-        # per ogni soggetto calcolo la frazione delle sue righe che va in prova:
-        # un valore strettamente fra 0 e 1 vuol dire che il soggetto sta da tutte e due le parti
+        # 0 < share < 1: the subject is on both sides
         rows.append([float(te[groups == s].mean()) for s in subs])
-    M = np.array(rows)                       # una riga per piega, una colonna per soggetto
+    M = np.array(rows)
 
     fig, ax = _axes(ax, (max(6.0, 0.35 * len(subs)), max(2.0, 0.28 * len(M))))
     ax.imshow(M, aspect="auto", vmin=0, vmax=1, cmap="RdYlBu_r",
@@ -201,28 +166,22 @@ def plot_folds(groups, folds, ax=None):
     ax.set_yticks(range(len(M)))
     ax.set_yticklabels([f"piega {i + 1}" for i in range(len(M))], fontsize=8)
     ax.set_xlabel("soggetto")
-    split = M[(M > 0) & (M < 1)].size        # conto le celle con un soggetto spezzato
+    split = M[(M > 0) & (M < 1)].size
     ax.set_title(f"rosso = in prova, blu = in addestramento; soggetti spezzati: {split}",
                  fontsize=9)
     return fig
 
 
 def per_subject_bars(df, ax=None, reference=None):
-    """Per-subject scores as sorted bars, with the mean as a horizontal line.
-
-    df is the table of evaluation.per_subject_scores; the legend gives mean
-    and standard deviation across subjects. reference, if given, is drawn
-    as a dashed line.
-    """
+    """Sorted per-subject scores (evaluation.per_subject_scores), mean line, optional reference."""
     sc = np.asarray(df["score"], dtype=float)
     subs = list(df["subject"])
-    order = np.argsort(sc)                   # ordino i soggetti dal punteggio più basso al più alto
+    order = np.argsort(sc)
     fig, ax = _axes(ax, (max(6.0, 0.32 * len(subs)), 3.2))
     ax.bar(range(len(sc)), sc[order], color="#4878A8")
     ax.set_xticks(range(len(sc)))
     ax.set_xticklabels([subs[i] for i in order], rotation=90, fontsize=7)
     m = float(sc.mean())
-    # la linea della media, con la deviazione standard fra soggetti in legenda
     ax.axhline(m, color="#C05030", lw=1.2,
                label=f"media {m:.3f}  (sigma {sc.std():.3f})")
     if reference is not None:
@@ -236,20 +195,14 @@ def per_subject_bars(df, ax=None, reference=None):
 
 def plot_cost_accuracy(points, ax=None, xlabel="MAC per finestra",
                        ylabel="macro-F1", logx=True):
-    """Cost against score, with the Pareto front.
-
-    points is a sequence of (name, cost, score) or (name, cost, score,
-    spread); the spread becomes an error bar. The cost axis is logarithmic
-    unless logx is False.
-    """
+    """Cost against score with the Pareto front; points (name, cost, score[, spread])."""
     rows = [tuple(p) for p in points]
     name = [r[0] for r in rows]
-    x = np.array([float(r[1]) for r in rows])     # costo
-    y = np.array([float(r[2]) for r in rows])     # prestazione
-    err = np.array([float(r[3]) if len(r) > 3 else 0.0 for r in rows])   # dispersione, zero se manca
+    x = np.array([float(r[1]) for r in rows])
+    y = np.array([float(r[2]) for r in rows])
+    err = np.array([float(r[3]) if len(r) > 3 else 0.0 for r in rows])
 
-    # un punto sta sulla frontiera se nessun altro punto costa al massimo quanto lui,
-    # rende almeno quanto lui ed è strettamente migliore in una delle due grandezze
+    # on the front: no other point is cheaper-or-equal and better-or-equal, one strictly
     front = [i for i in range(len(x))
              if not any((x[j] <= x[i]) and (y[j] >= y[i]) and (j != i)
                         and (x[j] < x[i] or y[j] > y[i])
@@ -259,7 +212,7 @@ def plot_cost_accuracy(points, ax=None, xlabel="MAC per finestra",
     ax.errorbar(x, y, yerr=err if err.any() else None, fmt="o",
                 color="#4878A8", ecolor="#A0A0A0", capsize=3, ms=7, zorder=3)
     if len(front) > 1:
-        o = np.argsort(x[front])             # unisco i punti della frontiera in ordine di costo
+        o = np.argsort(x[front])
         ax.plot(x[np.array(front)][o], y[np.array(front)][o], "-",
                 color="#C05030", lw=1.2, zorder=2, label="frontiera di Pareto")
         ax.legend(fontsize=8)
@@ -275,14 +228,7 @@ def plot_cost_accuracy(points, ax=None, xlabel="MAC per finestra",
 
 
 def reliability_diagram(conf, correct, n_bins: int = 15, ax=None):
-    """Reliability diagram: stated confidence against observed accuracy.
-
-    Bars are equal-width confidence bins, the dashed diagonal is perfect
-    calibration. The count of each bin is written above its bar: ECE weighs
-    bins by count, so a nearly empty bin far from the diagonal counts
-    little. The title gives uncertainty.ece on the same bins. Raises
-    ValueError if conf and correct differ in shape.
-    """
+    """Reliability diagram: accuracy per confidence bin (counts above the bars), ECE in the title."""
     from iomtlab.uncertainty import ece
     conf = np.asarray(conf, dtype=float)
     correct = np.asarray(correct, dtype=float)
@@ -290,11 +236,10 @@ def reliability_diagram(conf, correct, n_bins: int = 15, ax=None):
         raise ValueError(f"conf {conf.shape} e correct {correct.shape} "
                          f"devono avere la stessa forma")
     edges = np.linspace(0.0, 1.0, n_bins + 1)
-    idx = np.digitize(conf, edges[1:-1])     # il bin di ogni campione, come in uncertainty.ece
+    idx = np.digitize(conf, edges[1:-1])
     centres = 0.5 * (edges[:-1] + edges[1:])
-    cnt = np.array([(idx == b).sum() for b in range(n_bins)])   # quanti campioni cadono in ogni bin
-    ok = cnt > 0                             # disegno solo i bin non vuoti
-    # l'altezza della barra è la frazione di risposte giuste nel bin
+    cnt = np.array([(idx == b).sum() for b in range(n_bins)])
+    ok = cnt > 0
     acc = np.array([correct[idx == b].mean() if n else np.nan for b, n in enumerate(cnt)])
 
     fig, ax = _axes(ax, (5.0, 4.4))
@@ -315,17 +260,10 @@ def reliability_diagram(conf, correct, n_bins: int = 15, ax=None):
 
 
 def plot_rounds(history):
-    """Federated training in two panels: macro-F1 against rounds and against bytes.
-
-    history is {name: rows} with rows (round, metric, cumulative_bytes), or
-    a single sequence of rows. The two panels always come together: against
-    rounds a quantised update looks worse, against the bytes sent it may
-    not. Returns a new figure; raises ValueError if a row does not have
-    three values.
-    """
+    """Federated training: macro-F1 against rounds and against bytes; rows (round, metric, cumulative_bytes)."""
     import matplotlib.pyplot as plt
     if not isinstance(history, dict):
-        history = {"": history}              # un solo andamento: gli do un nome vuoto
+        history = {"": history}
     fig, axes = plt.subplots(1, 2, figsize=(10.0, 3.8))
 
     for name, rows in history.items():
@@ -333,8 +271,8 @@ def plot_rounds(history):
         if a.ndim != 2 or a.shape[1] != 3:
             raise ValueError(f"'{name}': attese righe (round, metrica, byte), "
                              f"ottenuta forma {a.shape}")
-        axes[0].plot(a[:, 0], a[:, 1], "-o", ms=3, label=name or None)         # a sinistra contro i round
-        axes[1].plot(a[:, 2] / 1e6, a[:, 1], "-o", ms=3, label=name or None)   # a destra contro i byte, in MB
+        axes[0].plot(a[:, 0], a[:, 1], "-o", ms=3, label=name or None)
+        axes[1].plot(a[:, 2] / 1e6, a[:, 1], "-o", ms=3, label=name or None)   # MB
 
     axes[0].set_xlabel("round")
     axes[1].set_xlabel("byte trasmessi, cumulativi (MB)")

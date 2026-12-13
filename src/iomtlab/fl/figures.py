@@ -14,7 +14,7 @@ from iomtlab.plots import PHASE_SHORT, _axes
 __all__ = ["plot_client_mix", "plot_round_cost", "plot_consensus"]
 
 BLU, ARANCIO, GRIGIO = "#4878A8", "#E07B39", "#A0A0A0"
-CLASSI = ["#BDBDBD", "#F4B183", "#4878A8", "#9DC3E6", "#C55A11"]   # una per classe, in ordine
+CLASSI = ["#BDBDBD", "#F4B183", "#4878A8", "#9DC3E6", "#C55A11"]
 
 
 def _clean(ax):
@@ -70,7 +70,7 @@ def plot_round_cost(costs: dict, ax=None):
     ax.set_yticks(yy, labels)
     ax.invert_yaxis()
     ax.set_xlabel("J per client e per round")
-    ax.set_xlim(0, 1.3 * float((r + t).max()))          # spazio per i valori a destra delle barre
+    ax.set_xlim(0, 1.3 * float((r + t).max()))
     ax.legend(frameon=False, fontsize="small", loc="lower right")
     _clean(ax)
     fig.tight_layout()

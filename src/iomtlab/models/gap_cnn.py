@@ -1,12 +1,6 @@
-"""GapCNN: the reference solution of the model exercises of Labs 4 and 6.
+"""GapCNN (exercises of Labs 4 and 6): two conv + ReLU + max-pool blocks, mean over time, output layer.
 
-Two conv + ReLU + max-pool blocks and a global average pooling over time, then
-the output layer: no dense layer on the flattened activation, so the number of
-parameters does not grow with the window. Input (B, C, T), logits (B, K).
-
-GapCNN.stages() is the Lab 4 solution (four stages: blocco1, blocco2, media,
-out); GapCNNFine.stages() the Lab 6 one, with the second block split before
-its pooling (conv2, pool2), so that one more cut is possible.
+GapCNNFine splits the second block before its pooling: one more cut.
 """
 from __future__ import annotations
 
@@ -33,7 +27,7 @@ class GapCNN(nn.Module):
         r, p = self.relu, self.pool
         return [("blocco1", lambda x: p(r(self.conv1(x)))),
                 ("blocco2", lambda x: p(r(self.conv2(x)))),
-                ("media", lambda x: x.mean(dim=2)),          # media sul tempo: (B, 32, T/4) -> (B, 32)
+                ("media", lambda x: x.mean(dim=2)),          # (B, 32, T/4) -> (B, 32)
                 ("out", self.out)]
 
     def forward(self, x):
@@ -48,7 +42,7 @@ class GapCNNFine(GapCNN):
     def stages(self):
         r, p = self.relu, self.pool
         return [("blocco1", lambda x: p(r(self.conv1(x)))),
-                ("conv2", lambda x: r(self.conv2(x))),        # confine prima del pooling
+                ("conv2", lambda x: r(self.conv2(x))),
                 ("pool2", p),
                 ("media", lambda x: x.mean(dim=2)),
                 ("out", self.out)]

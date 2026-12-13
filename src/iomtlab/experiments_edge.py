@@ -1,25 +1,13 @@
-"""Lab 5 tools: compressed models as rows of the Lab 4 log (iomtlab.experiments_nn).
+"""Compressed models as rows of the experiments_nn log (Lab 5, project).
 
-Lab 4 writes a row with run(...), which trains a model. A compressed model is not trained by run:
-it is made from a trained one (rounded, distilled, given early exits). One function writes its row,
-with the same columns, so the two labs share one log:
-
-    add_row(name, model, technique, kib=None, macs=None, ram_kib=None)
-
-The technique of each row is kept in TECHNIQUE (rows written by run are "none"); table(),
-show_log() and plot_pareto() show it as a column.
-
-    distill(teacher, model, T, alpha, ...)  step 4 of run (experiments_nn.fit) with a teacher:
-                                            the same batches, rotations and standardisation, and
-                                            kd_loss in place of the cross-entropy
-    EarlyExit(model, tau, after), train_exits()  extra exits on a trained network (MyCNN, or any class with
-                                            stages()): a window leaves at the first exit whose highest score is >= tau
-    exit_positions(model, positions)        the same model with exits in different places: F1, mean MACs, shares
-    exit_macs(), exit_shares()              MACs to each exit; share of the windows leaving at each one
-    pareto_front(), plot_pareto()           the rows no other row beats on both F1 and cost
-    break_even_rate(macs)                   the channel rate at which sending the window costs as
-                                            much energy as computing it
-    NODE_SOURCES                            where each constant of the node comes from
+    add_row(name, model, technique, kib=None, macs=None, ram_kib=None)   a made model → a row
+    distill(teacher, Student, T, alpha, ...)    the training loop of run with a teacher (kd_loss)
+    EarlyExit(backbone, after, head, rule), train_exits()
+    exit_positions(backbone, positions)         F1, mean MACs and shares per set of positions and tau
+    exit_macs(), exit_shares()
+    pareto_front(), plot_pareto()
+    break_even_rate(macs)                       channel rate at which sending the window costs as much as computing it
+    NODE_SOURCES                                source of each constant of the node
 """
 from __future__ import annotations
 
@@ -49,14 +37,13 @@ __all__ = ["TECHNIQUE", "add_row", "table", "show_log", "distill", "EarlyExit", 
            "exit_positions", "plot_exit_positions",
            "pareto_front", "plot_pareto", "break_even_rate", "NODE_SOURCES"]
 
-#: name of a row -> technique; rows written by run(...) are "none".
+#: row -> technique; "none" for rows written by run.
 TECHNIQUE = {}
-#: colour of each technique in plot_pareto.
+#: plot_pareto colours.
 COLOURS = {"none": "tab:blue", "quantisation": "tab:green", "distillation": "tab:purple", "early exit": "tab:brown",
            "forest": "tab:olive"}
 
-#: Where each constant of the node of the four tests comes from (edge.compress.NODE).
-#: «assumption» means a value declared by the course, with no datasheet behind it.
+#: Source of each constant of edge.compress.NODE; «assumption»: declared by the course, no datasheet.
 NODE_SOURCES = {
     "flash_B": "250 KiB: class 2 of RFC 7228 (Bormann et al., 2014), Table 1: about 250 KiB of code",
     "ram_B": "50 KiB: class 2 of RFC 7228, Table 1: about 50 KiB of data",
@@ -78,15 +65,13 @@ def _rows(rows):
 
 def add_row(name, model, technique, scaling="standard", kib=None, macs=None, ram_kib=None, parameters=None,
             source="standard + rotate"):
-    """Score a model that is already made and write its row in the log of Lab 4.
+    """Score a trained model and write its row in the log; return the row.
 
-    model     an nn.Module that takes the input of run (scaling "full scale" or "standard") and returns logits.
-    technique a word for the colour and the guide: "quantisation", "distillation", "early exit", ...
-    kib, macs, ram_kib, parameters  the cost, when it is not the cost of float32 weights: for example
-              int8 weights (1 byte each) or the mean MACs of an early exit. By default they are counted on
-              the model as run does: 4 bytes per parameter, layer_profile, peak_activation_bytes.
-    source    the «input» column: by default the input of the model of Lab 4 that Lab 5 compresses.
-    Returns the row.
+    model     nn.Module on the input of scaling, returning logits
+    technique "quantisation", "distillation", "early exit", ... (colour in plot_pareto)
+    kib, macs, ram_kib, parameters  the cost if not the float32 one (int8 weights, mean MACs of an early
+              exit); default: 4 B per parameter, layer_profile, peak_activation_bytes
+    source    the «input» column
     """
     if scaling not in en.D.get("inputs", {}):
         raise ValueError("call experiments_nn.setup(...) first; scaling is 'full scale', 'standard' or one added "
@@ -112,7 +97,7 @@ def add_row(name, model, technique, scaling="standard", kib=None, macs=None, ram
 
 
 def table():
-    """The log of Lab 4 with the column «technique» («none» for the rows written by run)."""
+    """The log with the column «technique»."""
     tech = [TECHNIQUE.get(n, "forest" if m in ("forest", "tree") else "none")
             for n, m in zip(en.log.index, en.log["model"])]
     return en.log.assign(technique=tech)
@@ -120,7 +105,7 @@ def table():
 
 def show_log(technique=None, columns=("technique", "model", "input", "F1 training", "F1 validation", "gap",
                                       "KiB", "MACs", "RAM KiB")):
-    """The log with «technique» and «fits the node», best validation macro-F1 first."""
+    """The log with «technique» and «fits the node», best first."""
     t = table()
     if technique is not None:
         t = t[t["technique"].isin([technique] if isinstance(technique, str) else technique)]
@@ -130,7 +115,7 @@ def show_log(technique=None, columns=("technique", "model", "input", "F1 trainin
 
 # ══════════════════════════════════════════════════════════ distillation
 def _default_augment(augment):
-    """None → ("rotate",) if the active dataset has triads (TUG: yes), () otherwise; a string → a tuple."""
+    """None → ("rotate",) if the dataset has triads, else (); a string → a tuple."""
     if augment is None:
         return ("rotate",) if active().triads else ()
     return (augment,) if isinstance(augment, str) else tuple(augment)
@@ -138,33 +123,31 @@ def _default_augment(augment):
 
 def distill(teacher, model, T=4.0, alpha=0.5, epochs=15, lr=1e-3, batch=64, seed=0, augment=None,
             scaling="standard", **parameters):
-    """A student trained with a teacher: experiments_nn.fit with three lines changed (marked «new»).
+    """Train a student with a teacher: experiments_nn.fit with kd_loss; return the student in eval mode.
 
-    teacher  a trained network on standardised input (the row «cnn, standard + rotate»)
-    model    the class of the student, built with **parameters after set_seed(seed), as build() does
-    T, alpha the temperature and the weight of the teacher's term in kd_loss (alpha = 0: labels only,
-             which gives exactly run(..., scaling="standard", augment=augment))
-    augment  default: ("rotate",) when the dataset has triads (spec.triads), none otherwise
-    scaling  the input of teacher and student: a name of experiments_nn.SCALINGS ("standard" or one registered)
-    Returns the trained student, in eval mode.
+    teacher  a trained network
+    model    the student class, built with **parameters after set_seed(seed)
+    T, alpha temperature and weight of the teacher term (alpha = 0: labels only, as run)
+    augment  default ("rotate",) if the dataset has triads
+    scaling  input of teacher and student: a name of experiments_nn.SCALINGS
     """
     augment = _default_augment(augment)
     rows = en.D["train"]
-    set_seed(seed)                                                       # 3 build: the seed, then the class
+    set_seed(seed)
     student = model(**parameters)
     loader = make_loader(en.D["inputs"]["full scale"][rows], en.D["y"][rows], batch=batch, seed=seed)
-    w = inverse_freq_weights(en.D["y"][rows])                            # the class weights of run
-    opt = torch.optim.Adam(student.parameters(), lr=lr)                  # only the student's weights
-    teacher.eval()                                                       # new: the teacher only answers
+    w = inverse_freq_weights(en.D["y"][rows])
+    opt = torch.optim.Adam(student.parameters(), lr=lr)                  # student only
+    teacher.eval()
     for epoch in range(epochs):
         student.train()
         for xb, yb in loader:
-            xb = en.augment_batch(xb, augment)                           # turn at full scale ...
-            xb = en.D["transform"][scaling](xb)                          # ... then scale
-            with torch.no_grad():                                        # new: no gradient through the teacher
+            xb = en.augment_batch(xb, augment)                           # augment at full scale
+            xb = en.D["transform"][scaling](xb)                          # then scale
+            with torch.no_grad():
                 z_teacher = teacher(xb)
             opt.zero_grad()
-            loss = kd_loss(student(xb), z_teacher, yb, T=T, alpha=alpha, weight=w)   # new: in place of the CE
+            loss = kd_loss(student(xb), z_teacher, yb, T=T, alpha=alpha, weight=w)
             loss.backward()
             opt.step()
     return student.eval()
@@ -172,7 +155,7 @@ def distill(teacher, model, T=4.0, alpha=0.5, epochs=15, lr=1e-3, batch=64, seed
 
 # ══════════════════════════════════════════════════════════ early exit
 class Fn(nn.Module):
-    """A function as a layer without weights, for stages(): Fn(lambda x: x.permute(0, 2, 1).unsqueeze(1))."""
+    """A function as a layer, for stages(): Fn(lambda x: x.permute(0, 2, 1).unsqueeze(1))."""
 
     def __init__(self, f):
         super().__init__()
@@ -183,12 +166,8 @@ class Fn(nn.Module):
 
 
 def split_stages(backbone):
-    """(stages, final) of a network: final(stage_n(... stage_1(x))) must equal backbone(x) in eval mode.
-
-    The plug-in: a class that defines stages() -> (list of modules, final module) says where it can be cut.
-    Without it, the MyCNN of the course: three stages conv → ReLU → max-pool (features[0:3], [3:6], [6:9]),
-    final = backbone.classifier.
-    """
+    """(stages, final) with final(stage_n(... stage_1(x))) == backbone(x): backbone.stages() if defined,
+    else the three conv → ReLU → max-pool blocks of MyCNN and its classifier."""
     if hasattr(backbone, "stages"):
         stages, final = backbone.stages()
         stages = list(stages)
@@ -200,8 +179,7 @@ def split_stages(backbone):
 
 
 def _check_stages(backbone, stages, final):
-    """Raise if final(stages(x)) differs from backbone(x) on two random windows (eval mode, own generator:
-    the global seed is not touched)."""
+    """Raise if final(stages(x)) differs from backbone(x) on two random windows (global seed untouched)."""
     g = torch.Generator().manual_seed(0)
     x = torch.randn(2, active().n_channels, active().window, generator=g)
     was = backbone.training
@@ -223,7 +201,7 @@ def _check_stages(backbone, stages, final):
 
 
 def _probe(stages):
-    """The output of each stage for one zero window of the active dataset (shapes only)."""
+    """Output of each stage for one zero window (for the shapes)."""
     h, outs = torch.zeros(1, active().n_channels, active().window), []
     with torch.no_grad():
         for st in stages:
@@ -233,7 +211,7 @@ def _probe(stages):
 
 
 def _exit_head(h, classes):
-    """mean over time (and over every axis after the maps) → Linear(maps → classes); (B, F) → Linear(F → classes)."""
+    """Default head: mean over the axes after the maps → Linear(maps → classes); (B, F) → Linear(F → classes)."""
     if h.dim() == 3:
         return nn.Sequential(nn.AdaptiveAvgPool1d(1), nn.Flatten(), nn.Linear(h.shape[1], classes))
     if h.dim() == 2:
@@ -242,36 +220,29 @@ def _exit_head(h, classes):
 
 
 def max_rule(p, tau):
-    """Exit rule of Lab 5: the window leaves when its highest score is at least tau."""
+    """Leave when the highest score is ≥ tau (Lab 5)."""
     return p.max(1).values >= tau
 
 
 def entropy_rule(p, tau):
-    """Exit rule on the entropy of the scores (BranchyNet, Teerapittayanon et al., ICPR 2016, uses a threshold on
-    the entropy): the window leaves when 1 - H(p) / log K is at least tau, so tau stays in [0, 1] as for max_rule."""
+    """Leave when 1 - H(p) / log K ≥ tau (entropy threshold of BranchyNet, Teerapittayanon et al., ICPR 2016)."""
     h = -(p * p.clamp_min(1e-12).log()).sum(1)
     return 1 - h / math.log(p.shape[1]) >= tau
 
 
-#: Exit rules by name: rule(p, tau) with p (B, K) the softmax of one exit returns a bool (B,), True = leave here.
+#: rule(p (B, K) softmax, tau) -> bool (B,), True = leave.
 EXIT_RULES = {"max": max_rule, "entropy": entropy_rule}
 
 
 class EarlyExit(nn.Module):
     """A trained network with extra exits after some of its stages.
 
-    backbone  a trained network: the MyCNN of the course, or any class with a stages() method (split_stages)
-    after     the stages followed by an exit, counted from 0; default: every stage but the last
-              (MyCNN: (0, 1), after block 1 and after block 2, as in Lab 5)
-    head      how an exit is built: head(h, classes) -> nn.Module, with h the output of the stage for one window
-              (shape (1, maps, T) or (1, F)); the module takes that output and returns (B, classes) logits.
-              Default _exit_head: mean over time → Linear(maps → K)
-    rule      when a window leaves: a name of EXIT_RULES ("max", "entropy") or rule(p, tau) -> bool (B,), with p the
-              softmax (B, K) of one exit. Default "max", as in Lab 5
-    The backbone is frozen: only the heads are trained (train_exits), so the last exit is the backbone as it is.
-    A window leaves at the first exit where rule is True; otherwise it goes on. On a node the later stages run only
-    for the windows that go on; here every stage runs on every window and forward keeps, window by window, the scores
-    of the exit that decided. exit_macs counts the heads layer by layer (Conv1d, Linear, LSTM, GRU).
+    backbone  trained network: MyCNN, or a class with stages()
+    after     stages followed by an exit, from 0; default: all but the last
+    head      head(h, classes) -> nn.Module, h the stage output for one window; default _exit_head
+    rule      "max", "entropy" or rule(p, tau) -> bool (B,); default "max"
+    The backbone is frozen (train_exits trains the heads). A window leaves at the first exit where rule is
+    True. Here every stage runs on every window; forward returns the scores of the exit that decided.
     """
 
     def __init__(self, backbone, tau=0.7, classes=None, after=None, head=None, rule="max"):
@@ -302,7 +273,7 @@ class EarlyExit(nn.Module):
         return len(self.after) + 1
 
     def exits(self, x):
-        """The logits of every exit: [exit 1, ..., the final output of the backbone]."""
+        """Logits of every exit, the backbone output last."""
         z, h, k = [], x, 0
         for i, st in enumerate(self.blocks):
             h = st(h)
@@ -312,10 +283,10 @@ class EarlyExit(nn.Module):
         return z + [self.final(h)]
 
     def which_exit(self, x):
-        """0 ... n_exits - 1 for every window: the first exit where rule is True (the last if none)."""
+        """Index of the exit of each window: the first where rule is True, else the last."""
         z = self.exits(x)
         out = torch.full((x.shape[0],), self.n_exits - 1, dtype=torch.long)
-        for k in reversed(range(self.n_exits - 1)):                   # the earliest sure exit wins
+        for k in reversed(range(self.n_exits - 1)):                   # earliest exit wins
             out[self.rule(torch.softmax(z[k], 1), self.tau)] = k
         return out, z
 
@@ -326,29 +297,27 @@ class EarlyExit(nn.Module):
 
 
 def train_exits(model, epochs=30, lr=1e-2, batch=64, seed=0, augment=None, scaling="standard"):
-    """Train the heads of an EarlyExit with the recipe of run; the backbone does not change.
+    """Train the heads of an EarlyExit (backbone frozen); return it in eval mode.
 
-    The loop of experiments_nn.fit: the same loader, rotations, standardisation and class weights;
-    the loss is the sum of the cross-entropies of the early exits. The heads are small (MyCNN: 250 weights):
-    with the step of run (lr 1e-3, 15 epochs) they stay under-trained and give low scores, so few
-    windows leave early; lr 1e-2 for 30 epochs trains them. augment: as in distill. Returns model, in eval mode.
+    Loss: sum of the cross-entropies of the early exits. Default lr 1e-2, 30 epochs: with the recipe of run
+    the small heads stay under-trained.
     """
     augment = _default_augment(augment)
     rows = en.D["train"]
     set_seed(seed)
-    for p in model.backbone.parameters():                            # frozen: no gradient, no step
+    for p in model.backbone.parameters():                            # frozen
         p.requires_grad_(False)
     model.heads.apply(lambda m: m.reset_parameters() if hasattr(m, "reset_parameters") else None)
     loader = make_loader(en.D["inputs"]["full scale"][rows], en.D["y"][rows], batch=batch, seed=seed)
     loss_fn = nn.CrossEntropyLoss(weight=inverse_freq_weights(en.D["y"][rows]))
-    opt = torch.optim.Adam(model.heads.parameters(), lr=lr)          # only the heads learn
+    opt = torch.optim.Adam(model.heads.parameters(), lr=lr)
     model.backbone.eval()
     for epoch in range(epochs):
         model.heads.train()
         for xb, yb in loader:
             xb = en.augment_batch(xb, augment)
             xb = en.D["transform"][scaling](xb)
-            z = model.exits(xb)[:-1]                                 # the early exits; the last is the frozen backbone
+            z = model.exits(xb)[:-1]                                 # early exits only
             opt.zero_grad()
             loss = sum(loss_fn(zk, yb) for zk in z)
             loss.backward()
@@ -357,7 +326,7 @@ def train_exits(model, epochs=30, lr=1e-2, batch=64, seed=0, augment=None, scali
 
 
 def _macs_of(modules, x):
-    """MACs of each module in turn on input x (forward hooks with models.cost.module_macs); returns (list, output)."""
+    """MACs of each module applied in turn to x; returns (list, output)."""
     from iomtlab.models.cost import module_macs, counted_modules
     out = []
     with torch.no_grad():
@@ -374,12 +343,12 @@ def _macs_of(modules, x):
 
 
 def exit_macs(model):
-    """MACs to reach each exit: [exit 1, ..., final], each including the heads computed before it."""
+    """MACs to reach each exit, heads computed before it included."""
     x = torch.zeros(1, active().n_channels, active().window)
     stage, h = _macs_of(list(model.blocks), x)
     (final,), _ = _macs_of([model.final], h)
     outs = _probe(list(model.blocks))
-    heads = [_macs_of([hd], outs[i])[0][0] for i, hd in zip(model.after, model.heads)]   # each head, layer by layer
+    heads = [_macs_of([hd], outs[i])[0][0] for i, hd in zip(model.after, model.heads)]
     out, run, k = [], 0, 0
     for i, m in enumerate(stage):
         run += m
@@ -392,7 +361,7 @@ def exit_macs(model):
 
 @torch.no_grad()
 def exit_shares(model, rows="val", scaling="standard"):
-    """Share of the windows of rows that leave at each exit, overall and per phase; and the mean MACs."""
+    """Share of windows leaving at each exit, overall and per class; mean MACs."""
     model.eval()
     n = model.n_exits
     x = en.D["inputs"][scaling][_rows(rows)]
@@ -409,12 +378,10 @@ def exit_shares(model, rows="val", scaling="standard"):
 @torch.no_grad()
 def exit_positions(backbone, positions, taus=(0.5, 0.7, 0.9), rows="val", scaling="standard", head=None,
                    rule="max", **train):
-    """The analysis of where to put the exits: for each set of positions, train the heads, then for each tau
-    the macro-F1 on rows, the mean MACs and the shares. Returns a DataFrame, one row per (positions, tau).
+    """For each set of positions train the heads, then for each tau: macro-F1, mean MACs, shares.
 
-    positions  a list of tuples of stages, e.g. [(0,), (1,), (0, 1)] for MyCNN
-    head, rule as in EarlyExit
-    **train    passed to train_exits (epochs, lr, seed, augment)
+    positions  list of tuples of stages, e.g. [(0,), (1,), (0, 1)]; head, rule as in EarlyExit;
+    **train    to train_exits. Returns one row per (positions, tau).
     """
     from sklearn.metrics import f1_score
     out = []
@@ -435,8 +402,7 @@ def exit_positions(backbone, positions, taus=(0.5, 0.7, 0.9), rows="val", scalin
 
 
 def plot_exit_positions(t, ax=None):
-    """The table of exit_positions as F1 against the share of the backbone's MACs: one line per set of positions,
-    one point per tau (labelled)."""
+    """exit_positions as F1 against the share of the backbone MACs: one line per set of positions."""
     if ax is None:
         _, ax = plt.subplots(figsize=(6, 3.6))
     for pos, g in t.groupby("exits after", sort=False):
@@ -454,13 +420,9 @@ def plot_exit_positions(t, ax=None):
 
 # ══════════════════════════════════════════════════════════ Pareto
 def pareto_front(t=None, x="KiB", y="F1 validation"):
-    """Names of the rows that no other row dominates: none has x <= and y >=, with at least one strict.
-
-    Returned from the cheapest to the most expensive: along the front, every step to the
-    right buys some y.
-    """
+    """Rows no other row dominates (x <= and y >=, one strict), cheapest first."""
     t = table() if t is None else t
-    v = t[[x, y]].astype(float).dropna()           # a row without this cost (the forest has no MACs) is not compared
+    v = t[[x, y]].astype(float).dropna()           # rows without this cost are skipped
     front = []
     for n, (cx, cy) in v.iterrows():
         dominated = ((v[x] <= cx) & (v[y] >= cy) & ((v[x] < cx) | (v[y] > cy))).any()
@@ -470,10 +432,9 @@ def pareto_front(t=None, x="KiB", y="F1 validation"):
 
 
 def plot_pareto(x="KiB", limit=None, label="front", ax=None):
-    """Validation macro-F1 against x ("KiB" or "MACs", log scale), coloured by technique, with the front and the limit.
+    """Validation macro-F1 against x ("KiB" or "MACs", log), by technique, with the front and the limit.
 
-    limit: the node limit on x, a vertical dashed line; by default LIMITS of Lab 4.
-    label: "front" names only the rows on the front, "all" every row, None none.
+    limit: dashed line (default LIMITS); label: "front", "all" or None.
     """
     from matplotlib.ticker import FuncFormatter
     t = table()
@@ -490,7 +451,7 @@ def plot_pareto(x="KiB", limit=None, label="front", ax=None):
     ax.step(np.r_[fx, right], np.r_[fy, fy[-1]], where="post", color="black", lw=1.2, zorder=2, label="Pareto front")
     names = {"front": front, "all": list(t.index)}.get(label, [])
     for k, n in enumerate(names):
-        r = t.loc[n]                                         # above and below in turn: close dots do not overlap
+        r = t.loc[n]                                         # alternate labels above and below
         ax.annotate(n, (float(r[x]), float(r["F1 validation"])), fontsize=8, xytext=(4, 6 if k % 2 else -12),
                     textcoords="offset points")
     unit = "KiB" if x == "KiB" else "MACs"
@@ -511,12 +472,10 @@ def plot_pareto(x="KiB", limit=None, label="front", ax=None):
 
 # ══════════════════════════════════════════════════════════ break-even
 def break_even_rate(macs, window_bits=None, radio_W=60e-3, e_mac_J=ENERGY["e_mac_J"]):
-    """r* = pi Z / E_local (block 0.4 «Continuum», «Break-even channel capacity», after Li et al. 2025).
+    """r* = pi Z / E_local, bit/s (block 0.4, «Break-even channel capacity», after Li et al. 2025).
 
-    pi = radio_W, the transmit power; Z = window_bits, the bits of the raw window
-    (default: active().window_bits, for TUG 6 x 50 x 16 = 4800); E_local = macs x e_mac_J, the energy of one
-    inference on the node. Below r*, computing on the node costs less energy than
-    sending the window. Returns r* in bit/s.
+    pi = radio_W; Z = window_bits (default active().window_bits); E_local = macs × e_mac_J.
+    Below r* computing on the node costs less energy than sending the window.
     """
     window_bits = active().window_bits if window_bits is None else window_bits
     return radio_W * window_bits / (macs * e_mac_J)

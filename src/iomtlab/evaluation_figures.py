@@ -1,8 +1,4 @@
-"""Figures of the evaluation: validations, confusion matrices, losses, confidence (Labs 3, 4).
-
-Every function returns the matplotlib figure, accepts ax and never calls
-show(), as in iomtlab.plots.
-"""
+"""Evaluation figures (Labs 3, 4); each returns the figure, accepts ax, never calls show()."""
 from __future__ import annotations
 
 import numpy as np
@@ -14,13 +10,9 @@ __all__ = ["plot_validation", "plot_confusion", "plot_losses", "plot_confidence"
 
 
 def plot_validation(entries, ax=None, ylabel: str = "macro-F1"):
-    """One bar per validation scheme: the mean over folds, with each fold as a point.
-
-    entries is a sequence of (label, scores), scores one value per fold.
-    The mean is written above each bar as «media 0.xxx».
-    """
+    """One bar per validation scheme (mean over folds), one point per fold; entries: (label, scores)."""
     fig, ax = _axes(ax, (5.5, 3.4))
-    rng = np.random.default_rng(0)            # solo per spostare i punti di lato, sempre uguale
+    rng = np.random.default_rng(0)            # horizontal jitter
     for i, (lab, sc) in enumerate(entries):
         sc = np.asarray(sc, dtype=float)
         ax.bar(i, sc.mean(), width=0.6, color="#DEEBF7", edgecolor="#1F4E79", zorder=2)
@@ -37,12 +29,7 @@ def plot_validation(entries, ax=None, ylabel: str = "macro-F1"):
 
 
 def plot_confusion(report, ax=None, title=None):
-    """The confusion matrix of evaluation.confusion_report, with the value in each cell.
-
-    With normalize "row" the diagonal is the recall, with "col" the
-    precision; without normalisation the cells are counts. Rows are the true
-    class, columns the predicted one.
-    """
+    """Confusion matrix of evaluation.confusion_report with the values; rows true, columns predicted."""
     M = np.asarray(report["normalized"], dtype=float)
     norm = report.get("normalize")
     from iomtlab.spec import active, short_label
@@ -66,11 +53,7 @@ def plot_confusion(report, ax=None, title=None):
 
 
 def plot_losses(histories, ax=None):
-    """Training loss per epoch, one line per network; histories is {name: [loss per epoch]}.
-
-    The dotted line is ln 5: the loss of a network that gives the same
-    probability to the five classes, where every training should start.
-    """
+    """Training loss per epoch, one line per network; dotted line ln K, the loss of uniform scores."""
     fig, ax = _axes(ax, (5.5, 3.4))
     for name, h in histories.items():
         ax.plot(range(1, len(h) + 1), h, marker="o", ms=3, lw=1.2, label=name)
@@ -85,11 +68,7 @@ def plot_losses(histories, ax=None):
 
 
 def plot_confidence(conf, correct, ax=None, threshold=None, bins: int = 20):
-    """Histogram of the confidence (largest softmax probability), right and wrong decisions apart.
-
-    The vertical axis is logarithmic: the wrong decisions are few. threshold,
-    if given, is drawn as a vertical line.
-    """
+    """Histogram of the confidence (largest softmax), right and wrong apart, log scale; threshold as a line."""
     conf = np.asarray(conf, dtype=float)
     correct = np.asarray(correct, dtype=bool)
     fig, ax = _axes(ax, (5.5, 3.4))

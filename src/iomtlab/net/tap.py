@@ -3,16 +3,8 @@
     client  ──►  Tap (localhost:port)  ──►  upstream (broker, or a Receiver)
             ◄──                        ◄──
 
-The client connects to the tap instead of the server. The tap opens its own
-connection upstream and copies bytes both ways unchanged, recording every
-chunk with its connection number, direction and time.
-
-Directions are named from the client's side: "up" is client to server,
-"down" is server to client.
-
-The recording is what the application gave to TCP, grouped as the tap's
-recv() calls happened to return it. The grouping means nothing; the byte
-counts are exact.
+Every chunk is recorded with connection number, direction ("up": client → server, "down") and time.
+Byte counts are exact; the grouping into chunks is not meaningful.
 """
 from __future__ import annotations
 
@@ -28,8 +20,8 @@ __all__ = ["Tap", "Receiver", "broker_available", "mqtt_client", "Chunk"]
 class Chunk:
     """The bytes returned by one recv() of the tap."""
     conn: int
-    direction: str   # "up" o "down"
-    t: float         # time.perf_counter() all'arrivo
+    direction: str   # "up" or "down"
+    t: float         # time.perf_counter() on arrival
     data: bytes
 
 
@@ -54,37 +46,34 @@ class Tap:
     def __init__(self, upstream=("localhost", 1883), port: int = 0):
         self.upstream = tuple(upstream)
         self._srv = _listener(port)
-        self.port = self._srv.getsockname()[1]        # la porta che il sistema mi ha assegnato
+        self.port = self._srv.getsockname()[1]
         self.chunks: list[Chunk] = []
         self._lock = threading.Lock()
         self._n = 0
         self._socks: list[socket.socket] = []
         self._closed = False
-        # accetto le connessioni in un thread a parte, così il notebook non si blocca
         threading.Thread(target=self._accept, daemon=True).start()
 
     # -- plumbing ----------------------------------------------------------
     def _accept(self):
         while not self._closed:
             try:
-                c, _ = self._srv.accept()             # un client si collega al tap
+                c, _ = self._srv.accept()
             except OSError:
                 return
             try:
-                # per ogni client apro la mia connessione verso il server vero
                 u = socket.create_connection(self.upstream, timeout=5)
                 u.settimeout(None)
             except OSError:
                 c.close()
                 continue
-            # disattivo Nagle: inoltro ogni pezzo appena arriva, senza accorparlo
+            # no Nagle
             for s in (c, u):
                 s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             with self._lock:
-                k = self._n                           # numero la connessione
+                k = self._n
                 self._n += 1
                 self._socks += [c, u]
-            # due thread per connessione: uno copia verso il server, l'altro verso il client
             threading.Thread(target=self._pipe, args=(c, u, k, "up"), daemon=True).start()
             threading.Thread(target=self._pipe, args=(u, c, k, "down"), daemon=True).start()
 
@@ -92,17 +81,15 @@ class Tap:
         try:
             while True:
                 x = a.recv(65536)
-                if not x:                             # il mittente ha chiuso
+                if not x:
                     break
                 with self._lock:
-                    # registro il pezzo con connessione, direzione e istante di arrivo
                     self.chunks.append(Chunk(k, d, time.perf_counter(), x))
-                b.sendall(x)                          # e lo inoltro identico dall'altra parte
+                b.sendall(x)
         except OSError:
             pass
         finally:
-            # propago la chiusura solo in scrittura: chi ha smesso di mandare può ancora
-            # leggere. I due socket li chiudo in close(), non qui
+            # half-close: the sockets are closed in close()
             try:
                 b.shutdown(socket.SHUT_WR)
             except OSError:
@@ -132,7 +119,6 @@ class Tap:
     def stream(self, direction: str, conn: int | None = None) -> bytes:
         """All bytes relayed in one direction, in order (one connection or all)."""
         with self._lock:
-            # rimetto insieme i pezzi di quella direzione, nell'ordine in cui sono arrivati
             return b"".join(c.data for c in self.chunks
                             if c.direction == direction and (conn is None or c.conn == conn))
 
@@ -150,7 +136,6 @@ class Tap:
         conns = self.connections if conn is None else [conn]
         out = []
         for k in conns:
-            # taglio in pacchetti il flusso di una connessione alla volta
             out += split_packets(self.stream(direction, k))
         return out
 
@@ -171,11 +156,10 @@ class Receiver:
 
     def _run(self, handler):
         try:
-            c, _ = self._srv.accept()                 # aspetto un solo mittente
+            c, _ = self._srv.accept()
             with c:
-                self._out["value"] = handler(c)       # e passo il socket alla funzione che legge
+                self._out["value"] = handler(c)
         except BaseException as e:            # noqa: BLE001
-            # tengo l'eccezione per rilanciarla in result()
             self._out["error"] = e
         finally:
             self._srv.close()
@@ -213,23 +197,22 @@ def mqtt_client(client_id: str, port: int, host: str = "127.0.0.1",
     """
     import paho.mqtt.client as mqtt
 
-    # MQTT 3.1.1 con sessione pulita: il broker non tiene nulla fra una connessione e l'altra
+    # MQTT 3.1.1, clean session
     c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id,
                     protocol=mqtt.MQTTv311, clean_session=True)
     ready = threading.Event()
     result = {}
 
     def on_connect(client, userdata, flags, reason_code, properties=None):
-        result["rc"] = reason_code                    # salvo l'esito del CONNACK
+        result["rc"] = reason_code
         ready.set()
 
     c.on_connect = on_connect
     if on_message is not None:
         c.on_message = on_message
-    c.connect(host, port, keepalive=keepalive)        # mando il CONNECT
-    # il ciclo di rete di paho gira in un thread suo, così le risposte arrivano mentre il notebook prosegue
+    c.connect(host, port, keepalive=keepalive)
     c.loop_start()
-    if not ready.wait(timeout):                       # aspetto il CONNACK prima di restituire il client
+    if not ready.wait(timeout):
         c.loop_stop()
         raise ConnectionError(f"nessun CONNACK da {host}:{port} entro {timeout} s")
     if result["rc"].is_failure:

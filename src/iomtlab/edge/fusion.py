@@ -49,7 +49,7 @@ def fuse_confidence(probs) -> np.ndarray:
     to one in every window.
     """
     P = np.stack([np.asarray(p, dtype=np.float64) for p in probs])      # (N, W, K)
-    w = P.max(axis=2, keepdims=True)                                   # la confidenza di ogni nodo
+    w = P.max(axis=2, keepdims=True)                                   # confidence of each node
     return (w * P).sum(0) / w.sum(0)
 
 
@@ -99,9 +99,9 @@ def consensus_cost(A, iterations: int, value_bits: int, link, rx: bool = True) -
     from iomtlab.edge.regimes import link_cost
     A = np.asarray(A)
     n = int(A.shape[0])
-    d = float((A > 0).sum(1).mean()) if n else 0.0         # vicini medi
+    d = float((A > 0).sum(1).mean()) if n else 0.0         # mean degree
     c = link_cost(link, value_bits, 1)
-    per_it = 1.0 + (d if rx else 0.0)                       # una trasmissione, d ricezioni
+    per_it = 1.0 + (d if rx else 0.0)                       # one tx, d rx
     e = None if c["energy_J"] is None else iterations * per_it * c["energy_J"]
     return {"nodes": n, "iterations": int(iterations), "mean_degree": d,
             "energy_J_node": e, "energy_J_total": None if e is None else n * e,

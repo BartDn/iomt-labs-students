@@ -27,15 +27,15 @@ def conformal_quantile(scores, alpha: float = 0.1) -> float:
     Returns inf if that index exceeds n (alpha too small for n calibration
     points). Raises ValueError on an empty score array.
     """
-    s = np.sort(np.asarray(scores, dtype=np.float64))   # ordino i punteggi di calibrazione
+    s = np.sort(np.asarray(scores, dtype=np.float64))
     n = len(s)
     if n == 0:
         raise ValueError("nessun punteggio di calibrazione")
-    k = int(np.ceil((n + 1) * (1.0 - alpha)))   # l'indice con il +1 che dà la garanzia a campione finito
+    k = int(np.ceil((n + 1) * (1.0 - alpha)))   # finite-sample correction
     if k > n:
-        # alpha è troppo piccolo per questo n: solo l'insieme con tutte le classi garantisce la copertura
+        # alpha too small for n: all classes
         return float("inf")
-    return float(s[k - 1])                   # il k-esimo punteggio sta all'indice k-1
+    return float(s[k - 1])
 
 
 def conformal_sets(p_cal, y_cal, p_test, alpha: float = 0.1, score_fn=None):
@@ -56,15 +56,14 @@ def conformal_sets(p_cal, y_cal, p_test, alpha: float = 0.1, score_fn=None):
     p_test = np.asarray(p_test, dtype=np.float64)
     y_cal = np.asarray(y_cal, dtype=np.int64)
     if score_fn is None:
-        # punteggio di non conformità: 1 meno la probabilità della classe vera
+        # non-conformity: 1 - p(true class)
         s = 1.0 - p_cal[np.arange(len(y_cal)), y_cal]
-        qh = conformal_quantile(s, alpha)        # la soglia stimata sulla calibrazione
-        # in ogni insieme metto le classi il cui punteggio non supera la soglia
+        qh = conformal_quantile(s, alpha)
         return (1.0 - p_test) <= qh
     qh = conformal_quantile(np.asarray(score_fn(p_cal, y_cal), dtype=np.float64), alpha)
     n, K = p_test.shape
     sc = np.stack([np.asarray(score_fn(p_test, np.full(n, k, dtype=np.int64)), dtype=np.float64)
-                   for k in range(K)], axis=1)   # il punteggio di ogni classe candidata
+                   for k in range(K)], axis=1)
     return sc <= qh
 
 
@@ -72,7 +71,6 @@ def coverage(sets, y_true) -> float:
     """Fraction of sets that contain the true label, as a float."""
     sets = np.asarray(sets, dtype=bool)
     y_true = np.asarray(y_true, dtype=np.int64)
-    # per ogni riga guardo se la colonna della classe vera è accesa
     return float(sets[np.arange(len(y_true)), y_true].mean())
 
 
@@ -86,10 +84,10 @@ def coverage_by_class(sets, y_true, names=None) -> dict:
     names = list(names or active().classes)
     sets = np.asarray(sets, dtype=bool)
     y_true = np.asarray(y_true, dtype=np.int64)
-    hit = sets[np.arange(len(y_true)), y_true]   # vero dove l'insieme contiene la classe vera
+    hit = sets[np.arange(len(y_true)), y_true]
     per = {}
     for k in range(len(names)):
-        m = y_true == k                      # i campioni della classe k
+        m = y_true == k
         per[names[k]] = float(hit[m].mean()) if m.any() else float("nan")
     return {"marginal": float(hit.mean()),
             "by_class": per,
@@ -104,5 +102,4 @@ def singleton_rate(sets) -> float:
     of the sets behind them.
     """
     sets = np.asarray(sets, dtype=bool)
-    # conto le classi in ogni insieme e tengo quelli con una sola
     return float((sets.sum(1) == 1).mean())

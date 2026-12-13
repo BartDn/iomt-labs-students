@@ -1,24 +1,17 @@
-"""Lab 4 tools: the same scheme as Lab 3 (iomtlab.experiments), for networks and forests.
+"""Experiments on networks and forests (Lab 4, project), with the scheme of Lab 3.
 
-Call setup(...) once with the windows and the three groups of people, then:
-
+    setup(...)                            # once: windows and the three groups of people
     run(name, model="cnn", **arguments)   # one experiment, one row in the log
-    show_log(), plot_log(limit_kib=64), curves(*names), confusion(model, name)
+    show_log(), plot_log(), curves(*names), confusion(model, name)
     final_test(name, against=None)        # once, on the test people
-    test_report(), scores_on_test(windows)
-    reset()                               # empty the log and start again
+    test_report(), scores_on_test(windows), reset()
 
-run(...) follows the 8 steps of Lab 3: 1 input 2 split 3 build 4 fit 5 predict 6 macro-F1
-7 cost 8 a row in the log. Only 3 and 7 depend on the model:
-  model = "cnn" (ExampleCNN: width, kernel, hidden), "lstm" (LSTMNet: hidden, layers),
-          "cnn+lstm" (DeepConvLSTM: n_filters, n_blocks, kernel_size, hidden, n_lstm),
-          a class of your own (an nn.Module), or "forest" / "tree" (scikit-learn, as in Lab 3,
-          on the features of Lab 2 (52 for TUG): max_depth, n_estimators, min_samples_leaf, class_weight).
-Networks: Adam, cross-entropy weighted by inverse class frequency (class_weights), epochs,
-lr, batch, seed; input scaled by "full scale" (train.to_input), "standard" (mean and std
-of each channel on the training people) or a scaling added with register_scaling, optionally augmented (augment, training batches only).
-final_test retrains a row on training + validation people (folds 1-4: for "cnn" with the
-defaults this is train.fit_reference) and scores the test people (fold 0) once.
+run: 1 input 2 split 3 build 4 fit 5 predict 6 macro-F1 7 cost 8 row in the log.
+model: "cnn" (ExampleCNN), "lstm" (LSTMNet), "cnn+lstm" (DeepConvLSTM), an nn.Module class, or
+"forest" / "tree" (scikit-learn on the Lab 2 features).
+Networks: Adam, cross-entropy weighted by inverse class frequency; input scaled by "full scale",
+"standard" or a registered scaling; augment applies to training batches only.
+final_test retrains on training + validation people and scores the test people once.
 """
 from __future__ import annotations
 
@@ -49,28 +42,26 @@ __all__ = ["setup", "reset", "log", "LIMITS", "MODELS", "AUGMENT", "run", "show_
            "confusion", "final_test", "test_report", "scores_on_test", "fits", "register_augment", "grid",
            "test_by_group", "register_scaling", "SCALINGS"]
 
-#: The networks of Parts 2, 3 and 4: name -> constructor. "forest" and "tree" are scikit-learn (step 3).
+#: name -> network class; "forest" and "tree" are scikit-learn.
 MODELS = {"cnn": ExampleCNN, "lstm": LSTMNet, "cnn+lstm": DeepConvLSTM}
-#: Augmentations of the training batches (never of validation or test), all label-preserving.
+#: Built-in augmentations, training batches only.
 AUGMENT = ("rotate", "scale", "jitter")
-#: Augmentations added by a project with register_augment: name -> function of a batch (B, C, T) at full scale.
+#: Augmentations added with register_augment: name -> fn(batch (B, C, T) at full scale).
 EXTRA_AUGMENT = {}
 def _standard(x_train):
-    """The built-in scaling: mean and standard deviation of each channel over the training windows."""
+    """Per-channel mean and std of the training windows."""
     mean, std = x_train.mean(dim=(0, 2), keepdim=True), x_train.std(dim=(0, 2), keepdim=True)
     return lambda x: (x - mean) / std
 
 
-#: Input scalings applied after the division by the full scale: name -> fit(x_train) returning transform(x).
-#: "standard" is built in; a project adds its own with register_scaling.
+#: Scalings applied after the division by the full scale: name -> fit(x_train) -> transform(x).
 SCALINGS = {"standard": _standard}
-#: The node of Part 5. Assumption, not a datasheet: 64 KiB for the model (as in Lab 3), 10 KiB of RAM
-#: (class 1 of RFC 7228), 1 M MACs per window.
+#: Node of Lab 4 (assumption): 64 KiB model as in Lab 3, 10 KiB RAM (class 1, RFC 7228), 1 M MACs.
 LIMITS = {"KiB": 64, "RAM KiB": 10, "MACs": 1_000_000}
 
 
 def class_names():
-    """The class names of the active dataset (spec.use): the TUG phases unless a project changed it."""
+    """Class names of the active dataset."""
     return list(active().classes)
 
 
@@ -80,28 +71,27 @@ def n_classes():
 
 TREES = (RandomForestClassifier, DecisionTreeClassifier)
 
-D = {}               # the data of the lab, filled by setup()
-# one row per experiment (the same object for the whole session: never reassigned)
+D = {}               # filled by setup()
+# one row per experiment; never reassigned
 log = pd.DataFrame(columns=["model", "input", "F1 training", "F1 validation", "gap", "worst class", "KiB",
                             "parameters", "MACs", "RAM KiB", "nodes", "comparisons", "best epoch", "seconds"])
-SETTINGS = {}        # name of a row -> (model, arguments, parameters), to retrain it in final_test
-CURVES = {}          # name of a row -> loss and validation macro-F1 of every epoch (networks only)
-FINAL = {}           # filled by final_test: the test is used once
+SETTINGS = {}        # row -> (model, arguments, parameters), for final_test
+CURVES = {}          # row -> loss and validation macro-F1 per epoch
+FINAL = {}           # filled by final_test
 
 
 def _scale_all(x, rows):
-    """Every scaling fitted on the windows rows only: (inputs by name, transforms by name, mean, std)."""
+    """All scalings fitted on rows only: (inputs, transforms, mean, std)."""
     T = {n: fit(x[rows]) for n, fit in SCALINGS.items()}
     mean, std = x[rows].mean(dim=(0, 2), keepdim=True), x[rows].std(dim=(0, 2), keepdim=True)
     return {"full scale": x, **{n: t(x) for n, t in T.items()}}, T, mean, std
 
 
 def setup(W, in_train, in_val, in_test, device=None):
-    """Store the windows (as network input), the phases, the subjects and the three masks of people.
+    """Store windows, labels, subjects and the three masks of people.
 
-    The input of a network is X divided by the full scale (train.to_input), then one of the scalings of SCALINGS,
-    fitted on the training windows only: D["inputs"][name] for every name, D["transform"][name] to apply the same
-    scaling to an augmented batch.
+    D["inputs"][name]: X / full scale, then each scaling of SCALINGS fitted on the training windows;
+    D["transform"][name]: the same scaling, for augmented batches.
     """
     x = to_input(W["X"], device)
     tr = np.asarray(in_train)
@@ -113,38 +103,34 @@ def setup(W, in_train, in_val, in_test, device=None):
 
 
 def register_scaling(name, fit):
-    """Add an input scaling: fit takes the training windows (N, C, T), already divided by the full scale, and
-    returns a function transform(x) that maps windows (N, C, T) to windows of the same shape.
+    """Add a scaling: fit(x_train (N, C, T), already / full scale) returns transform(x) of the same shape.
 
-    The statistics come from the training windows only, because fit sees nothing else. After
-    register_scaling("minmax", fit), run(..., scaling="minmax") trains and scores on that input; with augment,
-    transform is applied to every augmented batch. Whatever transform does, the node must do too: write it in
-    the report. Registered before or after setup.
+    fit sees the training windows only. Then run(..., scaling=name); with augment, transform is applied to
+    each augmented batch. The node must apply the same transform.
     """
     if name in ("full scale", "standard"):
         raise ValueError(f"{name!r} is a built-in scaling")
     SCALINGS[name] = fit
-    if "x" in D:                                     # setup already called: fit it now on the training windows
+    if "x" in D:                                     # after setup: fit now
         t = fit(D["x"][D["train"]])
         D["transform"][name], D["inputs"][name] = t, t(D["x"])
 
 
 def reset():
-    """Start again: empty the log and forget the settings and the final test (the data stay)."""
-    log.drop(log.index, inplace=True)          # same object, emptied: the notebook's log stays linked
+    """Empty the log, the settings and the final test; keep the data."""
+    log.drop(log.index, inplace=True)          # same object
     for d in (SETTINGS, CURVES, FINAL):
         d.clear()
     print("log emptied: you can start again")
 
 
 def augment_batch(xb, kinds):
-    """Transform a batch of full-scale windows (B, C, T): a new random draw at every batch.
+    """Augment a batch of full-scale windows (B, C, T), new draw at each call.
 
-    rotate: a 180° turn of the device about x, y or z, or none (one of four, per window): in every
-            triad of the active dataset (spec.triads: for TUG the accelerometer and the gyroscope)
-            the other two axes change sign, the same turn for all the triads of a window.
-    scale:  every window multiplied by 1 + 0.1·N(0, 1).
-    jitter: + 0.005·N(0, 1) per sample (for TUG 0.39 m/s², 5 °/s at full scale).
+    rotate: per window, a 180° turn about x, y or z, or none: in every triad the other two axes
+            change sign, the same turn for all triads.
+    scale:  window × (1 + 0.1·N(0, 1)).
+    jitter: + 0.005·N(0, 1) per sample.
     """
     B = xb.shape[0]
     if "rotate" in kinds:
@@ -155,26 +141,25 @@ def augment_batch(xb, kinds):
         sign = torch.ones(B, 3)
         for a in (1, 2, 3):
             sign[axis == a] = -1.0
-            sign[axis == a, a - 1] = 1.0                             # the axis of the turn keeps its sign
+            sign[axis == a, a - 1] = 1.0                             # the turn axis keeps its sign
         full = torch.ones(B, xb.shape[1])
         for t in triads:
-            full[:, list(t)] = sign                                  # the same turn for every triad
+            full[:, list(t)] = sign                                  # same turn for every triad
         xb = xb * full[:, :, None]
     if "scale" in kinds:
         xb = xb * (1 + 0.1 * torch.randn(B, 1, 1))
     if "jitter" in kinds:
         xb = xb + 0.005 * torch.randn_like(xb)
-    for k in kinds:                                                  # the ones registered by a project, in order
+    for k in kinds:                                                  # registered ones, in order
         if k in EXTRA_AUGMENT:
             xb = EXTRA_AUGMENT[k](xb)
     return xb
 
 
 def register_augment(name, fn):
-    """Add an augmentation: fn takes a training batch (B, C, T) at full scale and returns one of the same shape.
+    """Add an augmentation: fn(batch (B, C, T) at full scale) -> batch of the same shape, same classes.
 
-    After register_augment("shift", my_shift), run(..., augment=("rotate", "shift")) applies both, at every batch,
-    to the training people only. It must not change the class of a window.
+    Then run(..., augment=("rotate", name)): applied to training batches only.
     """
     if name in AUGMENT:
         raise ValueError(f"{name!r} is a built-in augmentation")
@@ -186,7 +171,7 @@ def is_tree(model):
 
 
 def features():
-    """The features of Lab 2 (features.extract; 52 for TUG), computed once from the same windows."""
+    """Lab 2 features of the windows (features.extract), computed once."""
     if "F" not in D:
         from iomtlab.features import extract
         D["F"], _ = extract(D["X_raw"], blocks=("amplitude", "dispersion", "dynamics", "norm"))
@@ -194,87 +179,86 @@ def features():
 
 
 def build(model, parameters, seed):
-    """3 The model with its initial weights: a network (after the seed), or a scikit-learn tree or forest."""
+    """3 The untrained model: a network (seeded) or a scikit-learn tree or forest."""
     if model == "tree":
         return DecisionTreeClassifier(random_state=0, **parameters)
     if model == "forest":
         return RandomForestClassifier(**{"n_estimators": 50, "random_state": 0, "n_jobs": -1, **parameters})
     if isinstance(model, str) and model not in MODELS:
         raise ValueError(f"model is one of {list(MODELS) + ['forest', 'tree']} or a class of yours, not {model!r}")
-    set_seed(seed)                                                   # the seed, before the network
+    set_seed(seed)                                                   # before building the network
     return (MODELS[model] if isinstance(model, str) else model)(**parameters)
 
 
 def fit(m, rows, a, watch=None):
-    """4 Train m on rows; a = the arguments of the row. Networks: the loop of Part 1.2, returns the curves."""
+    """4 Train m on rows with the arguments a; networks return the curves (loop of Lab 4, Part 1.2)."""
     if isinstance(m, TREES):
         m.fit(features()[rows], D["y"][rows])
         return [], []
     augment = a["augment"]
     x = D["inputs"]["full scale"] if augment else D["inputs"][a["scaling"]]   # augment first, then scale
-    loader = make_loader(x[rows], D["y"][rows], batch=a["batch"], seed=a["seed"])   # shuffled batches
+    loader = make_loader(x[rows], D["y"][rows], batch=a["batch"], seed=a["seed"])
     w = inverse_freq_weights(D["y"][rows]) if a["class_weights"] else None
-    loss_fn = nn.CrossEntropyLoss(weight=w)                          # the loss
-    opt = torch.optim.Adam(m.parameters(), lr=a["lr"])               # the optimiser
+    loss_fn = nn.CrossEntropyLoss(weight=w)
+    opt = torch.optim.Adam(m.parameters(), lr=a["lr"])
     losses, f1s = [], []
-    for epoch in range(a["epochs"]):                                 # the epochs
+    for epoch in range(a["epochs"]):
         m.train()
         total = 0.0
         for xb, yb in loader:
-            if augment:                                              # a new transformation at every batch
+            if augment:
                 xb = augment_batch(xb, augment)
                 if a["scaling"] != "full scale":
                     xb = D["transform"][a["scaling"]](xb)
-            opt.zero_grad()                                          # forget the last gradient
+            opt.zero_grad()
             loss = loss_fn(m(xb), yb)                                # forward and loss
-            loss.backward()                                          # backward: the gradients
+            loss.backward()                                          # gradients
             opt.step()                                               # update the weights
             total += loss.item()
         losses.append(total / len(loader))
         if watch is not None:
-            f1s.append(macro_f1(m, watch, a).mean())                 # validation macro-F1 after this epoch
+            f1s.append(macro_f1(m, watch, a).mean())                 # validation macro-F1
     return losses, f1s
 
 
-#: Windows per forward pass when scoring: a large network (a teacher at the size of its paper) on every window at
-#: once would need its activations for all of them in memory.
+#: Windows per forward pass when scoring; bounds the memory of large networks (teachers).
 EVAL_BATCH = 1024
 
 
 def logits_in_batches(m, x, batch=None):
-    """The logits of m on the tensor x (N, C, T), EVAL_BATCH windows at a time, without gradients."""
+    """Logits of m on x (N, C, T), EVAL_BATCH windows at a time, no gradients."""
     batch = batch or EVAL_BATCH
     with torch.no_grad():
         return torch.cat([m(x[i:i + batch]) for i in range(0, len(x), batch)])
 
 
 def scores(m, rows, a):
-    """5 The five scores of every window in rows: softmax of the logits, or predict_proba of the forest."""
+    """5 Class scores of the windows in rows: softmax, or predict_proba for trees."""
     if isinstance(m, TREES):
         return m.predict_proba(features()[rows])
-    m.eval()                                                         # evaluation mode, no gradients
+    m.eval()
     return torch.softmax(logits_in_batches(m, D["inputs"][a["scaling"]][rows]), dim=1).numpy()
 
 
 def macro_f1(m, rows, a):
-    """5 6 The phase with the highest score; F1 of each phase (0 if absent)."""
+    """5 6 Predicted class; F1 per class (0 if absent)."""
     return f1_score(D["y"][rows], scores(m, rows, a).argmax(1), labels=list(range(n_classes())), average=None, zero_division=0)
 
 
 def cost(m, rows):
-    """7 Cost on a node: KiB of the model, then parameters, MACs, RAM (networks) or nodes, comparisons (trees)."""
+    """7 Cost: KiB, then parameters, MACs, RAM (networks) or nodes, comparisons (trees)."""
     if isinstance(m, TREES):
         trees = m.estimators_ if hasattr(m, "estimators_") else [m]
         nodes = sum(t.tree_.node_count for t in trees)
         comparisons = sum(t.decision_path(features()[rows]).sum(axis=1).mean() - 1 for t in trees)
-        return nodes * 16 / 1024, np.nan, np.nan, np.nan, nodes, float(comparisons)   # 16 B per node, as Lab 3
+        return nodes * 16 / 1024, np.nan, np.nan, np.nan, nodes, float(comparisons)   # 16 B per node (Lab 3)
     params = count_parameters(m)
     return params * 4 / 1024, params, layer_profile(m).macs, peak_activation_bytes(m) / 1024, np.nan, np.nan
 
 
 def run(name, model="cnn", epochs=15, lr=1e-3, batch=64, class_weights=True, seed=0, scaling="full scale",
         augment=(), **parameters):
-    """One experiment: 1 input 2 split 3 build 4 fit 5 predict 6 macro-F1 7 cost 8 a row in the log."""
+    """One experiment, one row in the log."""
     augment = (augment,) if isinstance(augment, str) else tuple(augment or ())
     if [g for g in augment if g not in AUGMENT and g not in EXTRA_AUGMENT] or scaling not in D.get("inputs", {}):
         raise ValueError(f"augment takes {AUGMENT + tuple(EXTRA_AUGMENT)}; scaling takes {list(D.get('inputs', {}))} "
@@ -303,11 +287,10 @@ def run(name, model="cnn", epochs=15, lr=1e-3, batch=64, class_weights=True, see
 
 
 def grid(prefix, space, **fixed):
-    """Grid search: one run for every combination of the values in space, all scored on the validation people.
+    """Grid search: one run per combination of space ({argument: values}, model included), scored on validation.
 
-    space: {argument of run: list of values}; model can be one of them (a list of classes or names).
-    fixed: arguments common to every run. Each row is named "prefix: k=v, ...". Returns the rows of this grid
-    that fit the node (LIMITS), best validation macro-F1 first.
+    fixed: arguments of every run. Rows are named "prefix: k=v, ...". Returns the rows that fit LIMITS,
+    best first.
     """
     keys = list(space)
     names = []
@@ -323,11 +306,10 @@ def grid(prefix, space, **fixed):
 
 
 def test_by_group(name, folds):
-    """Leave-one-group-out estimate of the settings of a row: each group of people is the test once.
+    """Leave-one-group-out with the settings of row name: train on the other groups, score each group.
 
-    For every group g of folds: train the settings of `name` on all the other groups, score g. Returns one row
-    per group (people, windows, macro-F1) and prints mean and standard deviation. With one person per group it is
-    leave-one-subject-out (LOSO). It does not touch the log, the masks of setup or FINAL.
+    Returns one row per group (people, windows, macro-F1) and prints mean ± std; one person per group is
+    LOSO. Log, masks and FINAL are unchanged.
     """
     model, a, parameters = SETTINGS[name]
     subject = D["subject"].astype(str)
@@ -337,7 +319,7 @@ def test_by_group(name, folds):
         for i, people in enumerate(folds):
             out = np.isin(subject, people)
             x = D["x"]
-            inputs, T, mean, std = _scale_all(x, ~out)                  # every scaling fitted without g
+            inputs, T, mean, std = _scale_all(x, ~out)                  # scalings fitted without g
             D.update(inputs=inputs, transform=T, mean=mean, std=std)
             m = build(model, parameters, a["seed"])
             fit(m, ~out, a)
@@ -353,21 +335,21 @@ def test_by_group(name, folds):
 
 
 def fits(row, limits=None):
-    """True if a row of the log is within the limits (a cost the model does not have is not checked)."""
+    """True if the row is within LIMITS (missing costs are not checked)."""
     L = limits or LIMITS
     ok = lambda v, lim: pd.isna(v) or float(v) <= lim
     return ok(row["KiB"], L["KiB"]) and ok(row["RAM KiB"], L["RAM KiB"]) and ok(row["MACs"], L["MACs"])
 
 
 def show_log(model=None):
-    """The log, best validation macro-F1 first, with «fits the node» (LIMITS); model: one family only."""
+    """The log, best first, with «fits the node»; model: one family only."""
     shown = log if model is None else log[log["model"] == model]
     shown = shown.assign(**{"fits the node": shown.apply(fits, axis=1) if len(shown) else []})
     display(shown.dropna(axis=1, how="all").sort_values("F1 validation", ascending=False).round(3))
 
 
 def plot_log(limit_kib=None):
-    """Validation macro-F1 against memory, one dot per experiment, with the node limit (✗: over RAM or MACs)."""
+    """Validation macro-F1 against KiB, one dot per row, with the node limit (✗: over RAM or MACs)."""
     limit_kib = limit_kib or LIMITS["KiB"]
     colour = {"cnn": "tab:blue", "MyCNN": "tab:blue", "lstm": "tab:orange", "MyLSTM": "tab:orange", "cnn+lstm": "tab:green",
               "MyCNNLSTM": "tab:green", "forest": "tab:brown", "tree": "tab:olive"}
@@ -386,7 +368,7 @@ def plot_log(limit_kib=None):
 
 
 def curves(*names):
-    """Training loss and validation macro-F1 after every epoch, for the network rows named (all if none)."""
+    """Training loss and validation macro-F1 per epoch of the named rows (all if none)."""
     names = names or tuple(CURVES)
     fig, ax = plt.subplots(1, 2, figsize=(11, 3.8))
     for n in names:
@@ -402,7 +384,7 @@ def curves(*names):
 
 
 def confusion(m, name):
-    """Confusion matrix of a model on the validation people, each row divided by its total."""
+    """Row-normalised confusion matrix on the validation people."""
     pred = scores(m, D["val"], SETTINGS[name][1]).argmax(1)
     matrix = confusion_matrix(D["y"][D["val"]], pred, labels=list(range(n_classes())), normalize="true")
     fig, ax = plt.subplots(figsize=(5.5, 4.5))
@@ -416,7 +398,7 @@ def confusion(m, name):
 
 
 def _on_test(name):
-    """Retrain the settings of a row on training + validation people; scores of the test people."""
+    """Retrain row name on training + validation people; scores of the test people."""
     model, a, parameters = SETTINGS[name]
     m = build(model, parameters, a["seed"])
     fit(m, D["train"] | D["val"], a)
@@ -424,7 +406,7 @@ def _on_test(name):
 
 
 def final_test(name, against=None):
-    """Part 5, once: retrain the row `name` (and the row `against`, if given) and score the test people."""
+    """Once: retrain row name (and against) and score the test people."""
     assert not FINAL, "the test set is used once: final_test was already called"
     y = D["y"][D["test"]]
     for key, row in (("", name), ("against ", against)):
@@ -439,7 +421,7 @@ def final_test(name, against=None):
 
 
 def test_report():
-    """After final_test: confusion matrix (counts) and recall, precision, F1 per phase on the test people."""
+    """After final_test: confusion matrix and recall, precision, F1 per class on the test people."""
     true, predicted = D["y"][D["test"]], FINAL["predicted"]
     matrix = confusion_matrix(true, predicted, labels=list(range(n_classes())))
     display(pd.DataFrame(matrix, index=[f"true {n}" for n in class_names()], columns=[f"pred. {n}" for n in class_names()]))
@@ -452,11 +434,10 @@ def test_report():
 
 
 def scores_on_test(windows=(0, 1), bins=(0.0, 0.5, 0.7, 0.9, 1.0001)):
-    """After final_test(name, against=...): the five scores of both rows, on the same test windows.
+    """After final_test(name, against=...): scores of both rows on the same test windows.
 
-    Prints the scores of some windows and, for each band of the highest score (the «confidence»),
-    how many test windows fall in it and how many of them are right; plots the share of right
-    windows against the confidence (a reliability diagram).
+    Prints some windows and, per band of the highest score, windows and right ones; plots a
+    reliability diagram.
     """
     y = D["y"][D["test"]]
     who = [(FINAL["name"], FINAL["scores"])]

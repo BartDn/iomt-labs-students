@@ -11,20 +11,11 @@ ExampleCNN (block 2.1, «The example network, block by block»):
     dense  Linear(384, 64) + ReLU
     out    Linear(64, 5)                               the logits
 
-56 805 parameters, 574 656 MACs per window, receptive field 36 samples.
+56 805 parameters, 574 656 MACs per window, receptive field 36 samples (TUG).
 
-BottleneckCNN adds two 1 x 1 convolutions after pool2, 64 -> 4 -> 64 channels
-(«A bottleneck at the cut»): 57 385 parameters and 580 800 MACs, 1 % more,
-and 48 values cross the boundary after the bottleneck instead of 768 after
-pool2. It is built to be cut there (Lab 6). With at="pool1" the bottleneck
-goes after pool1 instead, 32 -> c -> 32 channels on 25 samples: the head on
-the node is then conv1 and the 1 x 1 (49 600 MACs for c = 2, 400 bits in
-int8), far less than after pool2 (block 4.1, «Where and how wide»). code="linear"
-leaves the code without ReLU: with one or two channels a ReLU code can die (every value
-zero, a constant network).
-
-Channels, classes and window length default to the active dataset
-(iomtlab.spec.active()): the TUG numbers above unless a project changes it.
+BottleneckCNN: two 1 x 1 convolutions after pool2 (64 -> 4 -> 64) or, with at="pool1", after pool1; the cut
+of Lab 6 (block 4.1). code="linear": no ReLU on the code, which with 1-2 channels can die.
+Channels, classes and window length default to the active dataset.
 """
 from __future__ import annotations
 
@@ -42,7 +33,7 @@ class ExampleCNN(nn.Module):
                  width=(32, 64, 64), kernel: int = 5, hidden: int = 64,
                  seq_len: int | None = None):
         super().__init__()
-        from iomtlab.spec import active      # canali, classi e campioni del dataset attivo
+        from iomtlab.spec import active
         S = active()
         in_channels = in_channels or S.n_channels
         num_classes = num_classes or S.n_classes
@@ -58,7 +49,7 @@ class ExampleCNN(nn.Module):
         self.conv3 = nn.Conv1d(c2, c3, kernel, padding="same")
         self.relu3 = nn.ReLU()
         self.pool3 = nn.MaxPool1d(2)
-        t = seq_len // 2 // 2 // 2               # 50 -> 25 -> 12 -> 6: la divisione tronca
+        t = seq_len // 2 // 2 // 2               # integer division: 50 -> 25 -> 12 -> 6
         self.dense = nn.Linear(c3 * t, hidden)
         self.relu4 = nn.ReLU()
         self.out = nn.Linear(hidden, num_classes)
@@ -84,10 +75,7 @@ class ExampleCNN(nn.Module):
         return self.out(self.relu4(self.dense(x)))
 
     def stages(self):
-        """The forward as (name, callable) pairs, in order; composed they give forward.
-
-        edge.split_model cuts only at these boundaries.
-        """
+        """The forward as (name, callable) pairs; edge.split_model cuts at these boundaries."""
         return [
             ("conv1", lambda x: self.relu1(self.conv1(x))),
             ("pool1", self.pool1),
@@ -118,12 +106,11 @@ class BottleneckCNN(ExampleCNN):
         if code not in ("relu", "linear"):
             raise ValueError("code deve essere 'relu' o 'linear'")
         self.at, self.code = at, code
-        c = width[0] if at == "pool1" else width[1]          # i canali nel punto del collo
-        self.bottleneck = nn.Conv1d(c, bottleneck, 1)       # il collo: pochi canali sul confine
-        # il codice che attraversa il taglio: con ReLU un collo di 1-2 canali può spegnersi del
-        # tutto (tutti i valori a zero, la rete diventa costante); "linear" lo lascia lineare
+        c = width[0] if at == "pool1" else width[1]
+        self.bottleneck = nn.Conv1d(c, bottleneck, 1)
+        # code="linear": no ReLU (a 1-2 channel ReLU code can die)
         self.relu_b = nn.ReLU() if code == "relu" else nn.Identity()
-        self.expand = nn.Conv1d(bottleneck, c, 1)           # e di nuovo i canali di prima
+        self.expand = nn.Conv1d(bottleneck, c, 1)
         self.relu_e = nn.ReLU()
 
     def config(self) -> dict:

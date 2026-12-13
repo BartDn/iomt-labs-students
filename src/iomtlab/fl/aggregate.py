@@ -26,25 +26,24 @@ def fedavg(states, n_samples):
     tot = float(sum(n_samples))
     if tot <= 0:
         raise ValueError("somma dei campioni nulla")
-    big = int(max(range(len(n_samples)), key=lambda i: n_samples[i]))   # il client con più campioni
+    big = int(max(range(len(n_samples)), key=lambda i: n_samples[i]))   # largest client
     out = {}
     for k in states[0]:
         ref = states[0][k]
         if not torch.is_floating_point(ref):
-            # i buffer interi non li medio: copio quelli del client più grande
+            # integer buffers: copied from the largest client
             out[k] = states[big][k].clone()
             continue
-        acc = torch.zeros_like(ref, dtype=torch.float64)   # accumulo in float64 per non perdere cifre
+        acc = torch.zeros_like(ref, dtype=torch.float64)
         for s, n in zip(states, n_samples):
-            # ogni client pesa quanto la sua quota di campioni
             acc += s[k].to(torch.float64) * (float(n) / tot)
-        out[k] = acc.to(ref.dtype)           # torno al tipo originale del parametro
+        out[k] = acc.to(ref.dtype)
     return out
 
 
 def clone_with(model, state):
     """A copy of model with the given state; the original is left unchanged."""
-    m = copy.deepcopy(model)                 # copia profonda: il modello di partenza resta com'è
+    m = copy.deepcopy(model)
     m.load_state_dict(state)
     return m
 
@@ -58,22 +57,21 @@ def quantize_delta(local, glob, bits: int = 8):
     round) gets scale 1 instead of 0, which would give NaN. Returns
     {name: (int8 tensor, scale)}; bits above 8 do not fit the int8 codes.
     """
-    qmax = 2 ** (bits - 1) - 1               # codice massimo: 127 con 8 bit
+    qmax = 2 ** (bits - 1) - 1
     out = {}
     for k in glob:
-        d = (local[k] - glob[k]).to(torch.float32)   # la differenza rispetto al modello globale
+        d = (local[k] - glob[k]).to(torch.float32)
         m = float(d.abs().max())
         if m == 0.0:
-            # differenza tutta nulla: scala 1 e codici a zero, altrimenti dividerei per zero
+            # zero update: scale 1
             out[k] = (torch.zeros_like(d, dtype=torch.int8), 1.0)
             continue
-        s = m / qmax                         # scala simmetrica: il valore più grande va a qmax
+        s = m / qmax                         # symmetric
         out[k] = (torch.round(d / s).clamp(-qmax - 1, qmax).to(torch.int8), s)
     return out
 
 
 def dequantize_delta(packed, glob):
     """Rebuild the local state as the global state plus the dequantised delta."""
-    # riporto ogni codice alla sua scala e lo sommo al parametro globale
     return {k: glob[k] + (q.to(torch.float32) * s).to(glob[k].dtype)
             for k, (q, s) in packed.items()}

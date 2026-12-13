@@ -39,7 +39,7 @@ __all__ = ["rule", "envelope", "regime_map", "Link", "LINKS", "lora", "lora_airt
            "link_cost", "head_resources", "place", "choose"]
 
 
-# ── la regola e l'inviluppo: solo MAC e bit ──────────────────────────────────
+# ── rule and envelope ─────────────────────────────────────────────────────────
 
 def rule(rows) -> list[dict]:
     """For each row: m, z, m + z, and the interval [k_lo, k_hi] of k = ρh where it beats both ends.
@@ -50,7 +50,7 @@ def rule(rows) -> list[dict]:
     which (with the class taking ~0 bits) is m + z < 1. k_lo and k_hi are in
     MACs per bit; can_win is False for the ends and for cuts that never win.
     """
-    raw, cls = rows[0], rows[-1]                     # i due estremi: grezzo e classe
+    raw, cls = rows[0], rows[-1]
     M, Z, bc = cls["mac_head"], raw["bits"], cls["bits"]
     out = []
     for i, r in enumerate(rows):
@@ -89,7 +89,7 @@ def envelope(rows, exclude=(), k_max: float = 1e6) -> list[dict]:
     ks = sorted(ks)
     segs = []
     for a, b in zip(ks[:-1], ks[1:]):
-        mid = (a + b) / 2                            # nel mezzo dell'intervallo vince una sola retta
+        mid = (a + b) / 2
         w = min(cand, key=lambda r: (_cost(r, mid), r["bits"]))
         if segs and segs[-1]["name"] == w["name"]:
             segs[-1]["k_to"] = b
@@ -114,7 +114,7 @@ def regime_map(rows, k_values, exclusions=((),)) -> list[dict]:
     return out
 
 
-# ── i collegamenti ────────────────────────────────────────────────────────────
+# ── links ─────────────────────────────────────────────────────────────────────
 
 def lora_airtime_s(payload_B: int, sf: int, bw_hz: float = 125e3, cr: int = 1,
                    preamble: int = 8, explicit_header: bool = True, crc: bool = True,
@@ -126,7 +126,7 @@ def lora_airtime_s(payload_B: int, sf: int, bw_hz: float = 125e3, cr: int = 1,
     payload_B is the whole PHY payload: for LoRaWAN add its 13 B of header.
     """
     de = (sf >= 11 and bw_hz <= 125e3) if low_dr_opt is None else low_dr_opt
-    ts = 2 ** sf / bw_hz                             # durata di un simbolo
+    ts = 2 ** sf / bw_hz                             # symbol time
     h = 0 if explicit_header else 1
     n = 8 + max(math.ceil((8 * payload_B - 4 * sf + 28 + 16 * int(crc) - 20 * h)
                           / (4 * (sf - 2 * int(de)))) * (cr + 4), 0)
@@ -170,15 +170,15 @@ def lora(sf: int, tx_W: float | None = None, bw_hz: float = 125e3, max_payload_B
     radio: the library has no sourced value, so the default None gives times
     and duty cycle but no energy.
     """
-    rate = sf * bw_hz / 2 ** sf * 4 / 5              # bit/s nominali, CR 4/5
+    rate = sf * bw_hz / 2 ** sf * 4 / 5              # nominal bit/s, CR 4/5
     return Link(f"LoRa SF{sf}", rate, tx_W, payload_B=max_payload_B, lora_sf=sf,
                 lora_bw_hz=bw_hz, header_B=header_B, duty_cycle=duty_cycle,
                 source="Semtech AN1200.13; LoRaWAN regional parameters EU868")
 
 
-#: DENNI (Sahu et al., IPCCC 2021, §IV): 11,6 µs per byte, cioè 84,186 KiB/s; 1 J ogni 350 KiB.
+#: DENNI (Sahu et al., IPCCC 2021, §IV): 11.6 µs per byte; 1 J per 350 KiB.
 _BLE_RATE = 8 / 11.6e-6                              # bit/s
-_BLE_E_BIT = 1.0 / (350 * 1024 * 8)                  # J/bit, circa 0,35 µJ
+_BLE_E_BIT = 1.0 / (350 * 1024 * 8)                  # J/bit, about 0.35 µJ
 
 
 def _links():
@@ -229,7 +229,7 @@ def link_cost(link: Link, bits: int, hops: int = 1) -> dict:
     return {"frames": n, "air_bits": air_bits, "t_air_s": hops * t, "energy_J": e}
 
 
-# ── le risorse della testa ───────────────────────────────────────────────────
+# ── head resources ────────────────────────────────────────────────────────────
 
 def head_resources(model, weight_bits: int = 8, act_bits: int = 8, rows=None) -> dict:
     """{cut name: {params, weight_B, peak_act_B}} for every boundary of model.stages().
@@ -278,7 +278,7 @@ def head_resources(model, weight_bits: int = 8, act_bits: int = 8, rows=None) ->
     return out
 
 
-# ── collocare: vincoli, poi il costo ─────────────────────────────────────────
+# ── placement: constraints, then cost ─────────────────────────────────────────
 
 def place(rows, link: Link, node: dict | None = None, hops: int = 1, resources: dict | None = None,
           deadline_s: float | None = None, raw_allowed: bool = True,

@@ -1,11 +1,4 @@
-"""The measurements of Lab 1, one function each.
-
-Every function opens its own connections, sends, waits for the network
-threads to deliver, and returns numbers. The notebook calls them with the
-parameters the students change; the lab slides call them to draw the same
-figures. What is measured is what the application hands to TCP (see Tap);
-TCP, IP and link-layer headers are never measured, only computed where
-stated.
+"""The measurements of Lab 1. Measured: bytes handed to TCP (Tap); TCP/IP headers are computed.
 
     recv_sizes        raw TCP: what the receiver's recv() calls return
     framed_transfer   the same messages with a length prefix, through a Tap
@@ -61,17 +54,17 @@ def recv_sizes(n_msg: int = 10, size: int = 11, pause_s: float = 0.0,
     and reader_wait_s = 0 the result changes from run to run.
     """
     def reader(sock):
-        settle(reader_wait_s)                          # il ricevitore aspetta prima di leggere
+        settle(reader_wait_s)
         sizes = []
-        while (chunk := sock.recv(65536)):             # leggo finché il mittente non chiude
-            sizes.append(len(chunk))                   # e mi segno quanti byte mi dà ogni recv
+        while (chunk := sock.recv(65536)):
+            sizes.append(len(chunk))
         return sizes
 
     rx = Receiver(reader)
     with socket.create_connection(("127.0.0.1", rx.port)) as s:
-        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)   # niente Nagle: ogni sendall parte subito
+        s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)   # no Nagle
         for k in range(n_msg):
-            s.sendall(bytes([65 + k % 26]) * size)    # messaggio k: size volte la stessa lettera
+            s.sendall(bytes([65 + k % 26]) * size)
             if pause_s:
                 time.sleep(pause_s)
     return rx.result()
@@ -87,17 +80,17 @@ def framed_transfer(msgs: list[bytes], split_writes: bool = False) -> dict:
     """
     def reader(sock):
         out = []
-        while (m := read_frame(sock)) is not None:     # un frame alla volta, finché il mittente chiude
+        while (m := read_frame(sock)) is not None:
             out.append(m)
         return out
 
     rx = Receiver(reader)
-    with Tap(("127.0.0.1", rx.port)) as tap:           # il tap sta in mezzo e conta i byte
+    with Tap(("127.0.0.1", rx.port)) as tap:
         with socket.create_connection(("127.0.0.1", tap.port)) as s:
             for m in msgs:
-                f = frame(m)                           # 2 byte di lunghezza, poi il messaggio
+                f = frame(m)
                 if split_writes:
-                    # spezzo apposta il frame in tre scritture: 1 byte, 4 byte, il resto
+                    # 1 B, 4 B, rest
                     for part in (f[:1], f[1:5], f[5:]):
                         s.sendall(part)
                         settle(0.02)
@@ -105,7 +98,7 @@ def framed_transfer(msgs: list[bytes], split_writes: bool = False) -> dict:
                     s.sendall(f)
         got = rx.result()
         settle(0.1)
-        wire = tap.nbytes("up")                        # byte passati dal mittente verso il ricevitore
+        wire = tap.nbytes("up")
     return {"sent": len(msgs), "received": len(got), "identical": got == list(msgs),
             "payload_bytes": sum(map(len, msgs)), "wire_bytes": wire}
 
@@ -122,13 +115,13 @@ def encoding_sizes(X: np.ndarray, t0_ms: int = 0, decimals: int = 3,
     features   the 36 default features of iomtlab.features, float32
     """
     from iomtlab import features
-    F, _ = features.extract(np.asarray(X)[None])      # X[None]: una finestra sola, asse delle finestre davanti
+    F, _ = features.extract(np.asarray(X)[None])
     return {
         "json": len(encode_json(0, t0_ms, X)),
         f"json_{decimals}": len(encode_json(0, t0_ms, X, decimals=decimals)),
         "float32": len(encode_float32(X)),
         "int16": len(pack_window(0, t0_ms, X, device)),
-        "features": 4 * F.shape[1],                    # 4 byte per feature in float32
+        "features": 4 * F.shape[1],
     }
 
 
@@ -154,13 +147,13 @@ def mqtt_cost(payload: bytes, qos: int = 0, topic: str = TOPIC, n: int = 5,
     result is {"PUBLISH": 636.0, "PUBACK": 4.0}.
     """
     with Tap(broker) as tap:
-        c = mqtt_client(f"node-qos{qos}", tap.port)    # il client si collega al tap invece che al broker
+        c = mqtt_client(f"node-qos{qos}", tap.port)
         for _ in range(n):
             c.publish(topic, payload, qos=qos).wait_for_publish()
         settle()
         c.disconnect(); c.loop_stop(); settle()
         out: dict[str, float] = {}
-        for d in ("up", "down"):                       # nodo verso broker, e ritorno
+        for d in ("up", "down"):
             for p in tap.packets(d):
                 if p.name in MSG_PACKETS:
                     out[p.name] = out.get(p.name, 0) + p.size / n
@@ -183,8 +176,8 @@ def overhead_table(payloads: dict[str, bytes], topic: str = TOPIC, qos=(0, 1, 2)
         ok = True
         for q in qos:
             m = mqtt_cost(p, q, topic, n)
-            r[f"qos{q}"] = sum(m.values())             # tutti i pacchetti del messaggio, nei due versi
-            ok &= m.get("PUBLISH") == publish_size(len(topic), len(p), q)   # misurato contro calcolato
+            r[f"qos{q}"] = sum(m.values())
+            ok &= m.get("PUBLISH") == publish_size(len(topic), len(p), q)   # measured vs specification
         r["publish_ok"] = ok
         rows.append(r)
     return pd.DataFrame(rows).set_index("payload")
@@ -204,16 +197,16 @@ def mqtt_path(qos: int = 1, n_subs: int = 1, payload: bytes = b"0123456789",
         return sum(p.size for d in ("up", "down") for p in tap.packets(d)
                    if p.name in MSG_PACKETS)
 
-    # due tap: uno sul collegamento del nodo, uno sul lato dei sottoscrittori
+    # one tap on the node link, one on the subscriber side
     with Tap(broker) as t_pub, Tap(broker) as t_sub:
         subs = [mqtt_client(f"sub{k}", t_sub.port) for k in range(n_subs)]
         for s in subs:
             s.subscribe(topic, qos=qos)
-        settle()                                       # aspetto che le sottoscrizioni siano attive
+        settle()
         pub = mqtt_client("node", t_pub.port)
         for _ in range(n):
             pub.publish(topic, payload, qos=qos).wait_for_publish()
-        settle(0.5)                                    # lascio al broker il tempo di consegnare a tutti
+        settle(0.5)
         for c in [pub, *subs]:
             c.disconnect(); c.loop_stop()
         settle()
@@ -226,7 +219,7 @@ def path_table(payload: bytes = b"0123456789", qos=(0, 1, 2), topic: str = TOPIC
     rows = [dict(zip(("qos", "nodo", "sottoscrittori"), (q, *mqtt_path(q, 1, payload, topic))))
             for q in qos]
     df = pd.DataFrame(rows).set_index("qos")
-    df["totale"] = df["nodo"] + df["sottoscrittori"]   # i due salti: nodo-broker e broker-sottoscrittore
+    df["totale"] = df["nodo"] + df["sottoscrittori"]
     return df
 
 
