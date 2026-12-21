@@ -14,4 +14,5 @@ labs/work/
 verifica.txt
 projects/*/work/
 data/motionsense/
+data/parkinsense/
 .DS_Store

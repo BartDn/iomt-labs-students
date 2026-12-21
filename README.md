@@ -1,5 +1,7 @@
 # Laboratori IoT/IoMT — dal sensore al federated learning
 
+Il [progetto sEMG](project/README.md) documenta il percorso di consegna su ParkinSenseDB. Il notebook del progetto è [project/progetto.ipynb](project/progetto.ipynb).
+
 Nove laboratori su un unico filo conduttore: riconoscere le fasi di un test
 Timed Up and Go da segnali inerziali, dal sensore grezzo fino a un sistema
 federato. Un laboratorio è la teoria vista in pratica: il notebook gira

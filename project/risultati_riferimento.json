@@ -1,0 +1,414 @@
+{
+  "provenienza": {
+    "tipo": "Metriche aggregate dagli esperimenti originali del progetto; copia consultabile senza riaddestramento.",
+    "LOSO": "analisi/semg/LOSO_ID29_2026-12-21/risultati/riepilogo.json",
+    "holdout": "analisi/semg/approfondimento_test_2026-12-14/risultati_test_RF_CNN.json",
+    "CV_classici": "analisi/semg/sintesi_ridotta_9_2026_11_28/configurazioni_principali.csv",
+    "CV_CNN": "analisi/semg/confronto_cnn_2026-12-07/tabella_principale.csv e costi_modelli.csv"
+  },
+  "loso": {
+    "RF48": {
+      "LOSO53": {
+        "macro_f1": 0.7526122227170545,
+        "accuracy": 0.7570928518791452,
+        "matrice": [
+          [
+            6758,
+            1876
+          ],
+          [
+            3398,
+            9680
+          ]
+        ],
+        "f1_soggetti": 0.8867521367521367,
+        "soggetti_corretti": 47,
+        "n_soggetti": 53,
+        "n_finestre": 21712,
+        "matrice_soggetti": [
+          [
+            23,
+            1
+          ],
+          [
+            5,
+            24
+          ]
+        ],
+        "errore_medio_per_soggetto_pct": 24.098979402096347,
+        "riconoscimenti_PD": 24,
+        "soggetti_PD": 29,
+        "riconoscimenti_control": 23,
+        "soggetti_control": 24
+      },
+      "LOSO53_sui_52": {
+        "macro_f1": 0.7648455106544687,
+        "accuracy": 0.7691550220388258,
+        "matrice": [
+          [
+            6758,
+            1876
+          ],
+          [
+            3047,
+            9645
+          ]
+        ],
+        "f1_soggetti": 0.9038105808361081,
+        "soggetti_corretti": 47,
+        "n_soggetti": 52,
+        "n_finestre": 21326,
+        "matrice_soggetti": [
+          [
+            23,
+            1
+          ],
+          [
+            4,
+            24
+          ]
+        ],
+        "errore_medio_per_soggetto_pct": 22.81371665046269,
+        "riconoscimenti_PD": 24,
+        "soggetti_PD": 28,
+        "riconoscimenti_control": 23,
+        "soggetti_control": 24
+      },
+      "LOSO52": {
+        "macro_f1": 0.7600539878732342,
+        "accuracy": 0.7632936321860639,
+        "matrice": [
+          [
+            6900,
+            1734
+          ],
+          [
+            3314,
+            9378
+          ]
+        ],
+        "f1_soggetti": 0.8846153846153846,
+        "soggetti_corretti": 46,
+        "n_soggetti": 52,
+        "n_finestre": 21326,
+        "matrice_soggetti": [
+          [
+            23,
+            1
+          ],
+          [
+            5,
+            23
+          ]
+        ],
+        "errore_medio_per_soggetto_pct": 23.281784615096885,
+        "riconoscimenti_PD": 23,
+        "soggetti_PD": 28,
+        "riconoscimenti_control": 23,
+        "soggetti_control": 24
+      }
+    },
+    "C3": {
+      "LOSO53": {
+        "macro_f1": 0.7573195416414424,
+        "accuracy": 0.760915622697126,
+        "matrice": [
+          [
+            6939,
+            1695
+          ],
+          [
+            3496,
+            9582
+          ]
+        ],
+        "f1_soggetti": 0.849002849002849,
+        "soggetti_corretti": 45,
+        "n_soggetti": 53,
+        "n_finestre": 21712,
+        "matrice_soggetti": [
+          [
+            22,
+            2
+          ],
+          [
+            6,
+            23
+          ]
+        ],
+        "errore_medio_per_soggetto_pct": 23.190988043654503,
+        "riconoscimenti_PD": 23,
+        "soggetti_PD": 29,
+        "riconoscimenti_control": 22,
+        "soggetti_control": 24
+      },
+      "LOSO53_sui_52": {
+        "macro_f1": 0.7702751034108024,
+        "accuracy": 0.7737503516833911,
+        "matrice": [
+          [
+            6939,
+            1695
+          ],
+          [
+            3130,
+            9562
+          ]
+        ],
+        "f1_soggetti": 0.8653348131705513,
+        "soggetti_corretti": 45,
+        "n_soggetti": 52,
+        "n_finestre": 21326,
+        "matrice_soggetti": [
+          [
+            22,
+            2
+          ],
+          [
+            5,
+            23
+          ]
+        ],
+        "errore_medio_per_soggetto_pct": 21.813532951229767,
+        "riconoscimenti_PD": 23,
+        "soggetti_PD": 28,
+        "riconoscimenti_control": 22,
+        "soggetti_control": 24
+      },
+      "LOSO52": {
+        "macro_f1": 0.788818704988284,
+        "accuracy": 0.7923661258557629,
+        "matrice": [
+          [
+            7067,
+            1567
+          ],
+          [
+            2861,
+            9831
+          ]
+        ],
+        "f1_soggetti": 0.9038105808361081,
+        "soggetti_corretti": 47,
+        "n_soggetti": 52,
+        "n_finestre": 21326,
+        "matrice_soggetti": [
+          [
+            23,
+            1
+          ],
+          [
+            4,
+            24
+          ]
+        ],
+        "errore_medio_per_soggetto_pct": 20.467134307911603,
+        "riconoscimenti_PD": 24,
+        "soggetti_PD": 28,
+        "riconoscimenti_control": 23,
+        "soggetti_control": 24
+      }
+    }
+  },
+  "holdout": {
+    "RF48": {
+      "macro_f1": 0.731961186915201,
+      "accuracy": 0.7388418402380408,
+      "matrice": [
+        [
+          1264,
+          466
+        ],
+        [
+          675,
+          1964
+        ]
+      ],
+      "f1_soggetti": 0.7272727272727273,
+      "soggetti_corretti": 8,
+      "n_soggetti": 11,
+      "n_finestre": 4369
+    },
+    "C3": {
+      "macro_f1": 0.778150861050021,
+      "accuracy": 0.7821011673151751,
+      "matrice": [
+        [
+          1417,
+          313
+        ],
+        [
+          639,
+          2000
+        ]
+      ],
+      "f1_soggetti": 0.9090909090909091,
+      "soggetti_corretti": 10,
+      "n_soggetti": 11,
+      "n_finestre": 4369
+    }
+  },
+  "casi_ID29": {
+    "RF48": {
+      "finestre": 386,
+      "finestre_errate": 351,
+      "score_PD": 0.2753119801309058,
+      "predetta": "control"
+    },
+    "C3": {
+      "finestre": 386,
+      "finestre_errate": 366,
+      "score_PD": 0.07485968826599226,
+      "predetta": "control"
+    }
+  },
+  "classici_cv": [
+    {
+      "codice": "A1",
+      "filtro": "raw",
+      "modello": "rf_t50_d8_l5",
+      "macro_f1_cv": 0.6918011014923717,
+      "ds_cv": 0.050029058279090946,
+      "byte_proxy_cv": 195283.2,
+      "descrizione": "Riferimento senza filtro"
+    },
+    {
+      "codice": "A2",
+      "filtro": "bp20_450",
+      "modello": "rf_t50_d8_l5",
+      "macro_f1_cv": 0.6991273371111534,
+      "ds_cv": 0.06525724734470782,
+      "byte_proxy_cv": 197772.8,
+      "descrizione": "Effetto BP20-450; riferimento dei confronti"
+    },
+    {
+      "codice": "A3",
+      "filtro": "bp30_450",
+      "modello": "rf_t50_d8_l5",
+      "macro_f1_cv": 0.7056156057524785,
+      "ds_cv": 0.06502531499667968,
+      "byte_proxy_cv": 198067.2,
+      "descrizione": "Variazione del limite inferiore della banda"
+    },
+    {
+      "codice": "A4",
+      "filtro": "bp20_450",
+      "modello": "rf_t50_d5_l5",
+      "macro_f1_cv": 0.7026362858462839,
+      "ds_cv": 0.07145128322813749,
+      "byte_proxy_cv": 46393.6,
+      "descrizione": "Profondita RF da8 a5, altre condizioni fisse"
+    },
+    {
+      "codice": "A5",
+      "filtro": "bp20_450",
+      "modello": "rf_t10_d8_l5",
+      "macro_f1_cv": 0.7014473909421896,
+      "ds_cv": 0.05476205408975721,
+      "byte_proxy_cv": 38828.8,
+      "descrizione": "Alberi RF da50 a10, altre condizioni fisse"
+    },
+    {
+      "codice": "A6",
+      "filtro": "bp20_450",
+      "modello": "mlp_32_a0.01",
+      "macro_f1_cv": 0.6692033329772439,
+      "ds_cv": 0.042204731284990527,
+      "byte_proxy_cv": 6788.0,
+      "descrizione": "MLP con uno strato da32 neuroni, alpha0.01"
+    },
+    {
+      "codice": "A7",
+      "filtro": "bp20_450",
+      "modello": "linearsvm_C1",
+      "macro_f1_cv": 0.690464310821252,
+      "ds_cv": 0.041792775648336354,
+      "byte_proxy_cv": 580.0,
+      "descrizione": "SVM lineare con C1"
+    },
+    {
+      "codice": "A8",
+      "filtro": "bp20_450",
+      "modello": "rbfsvm_C1",
+      "macro_f1_cv": 0.7007431768919099,
+      "ds_cv": 0.04650033023217993,
+      "byte_proxy_cv": 433512.8,
+      "descrizione": "SVM RBF con C1 e gamma scale"
+    },
+    {
+      "codice": "A9",
+      "filtro": "bp20_450_notch",
+      "modello": "rf_t50_d8_l5",
+      "macro_f1_cv": 0.7041182500882147,
+      "ds_cv": 0.07579270372863738,
+      "byte_proxy_cv": 198592.0,
+      "descrizione": "Aggiunta del notch a 50 Hz, Q=30, rispetto ad A2; RF e altre condizioni fisse"
+    }
+  ],
+  "cnn_cv": [
+    {
+      "codice": "C0",
+      "nome": "Baseline senza augmentation",
+      "macro_f1_cv": 0.6314819213425402,
+      "ds_cv": 0.09201147482125156,
+      "byte_parametri_float32": 43492,
+      "mac_finestra": 1564064
+    },
+    {
+      "codice": "C1",
+      "nome": "Baseline con jitter",
+      "macro_f1_cv": 0.6330441862385123,
+      "ds_cv": 0.09478762651193601,
+      "byte_parametri_float32": 43492,
+      "mac_finestra": 1564064
+    },
+    {
+      "codice": "C2",
+      "nome": "Meno filtri",
+      "macro_f1_cv": 0.6426857306681567,
+      "ds_cv": 0.07424100200346653,
+      "byte_parametri_float32": 12948,
+      "mac_finestra": 631024
+    },
+    {
+      "codice": "C3",
+      "nome": "Kernel più corti",
+      "macro_f1_cv": 0.6702980107330582,
+      "ds_cv": 0.06427476001250139,
+      "byte_parametri_float32": 20964,
+      "mac_finestra": 761760
+    },
+    {
+      "codice": "C4",
+      "nome": "Template Lab 4 adattato",
+      "macro_f1_cv": 0.6408826369348277,
+      "ds_cv": 0.11437669023345473,
+      "byte_parametri_float32": 1057924,
+      "mac_finestra": 6656032
+    },
+    {
+      "codice": "C5",
+      "nome": "24 epoche",
+      "macro_f1_cv": 0.6039279537274909,
+      "ds_cv": 0.11342669771350522,
+      "byte_parametri_float32": 43492,
+      "mac_finestra": 1564064
+    },
+    {
+      "codice": "C6",
+      "nome": "Learning rate minore",
+      "macro_f1_cv": 0.6657364355739641,
+      "ds_cv": 0.05537261406966314,
+      "byte_parametri_float32": 43492,
+      "mac_finestra": 1564064
+    },
+    {
+      "codice": "C7",
+      "nome": "Regolarizzazione maggiore",
+      "macro_f1_cv": 0.636710036287429,
+      "ds_cv": 0.09672204778122515,
+      "byte_parametri_float32": 43492,
+      "mac_finestra": 1564064
+    }
+  ]
+}
