@@ -106,3 +106,27 @@ def test_register_block_adds_columns_to_extract():
             F.register_block("amplitude", peak)
     finally:
         F.BLOCKS.pop("peak", None)
+
+
+def test_setup_warns_about_samples_above_the_full_scale(capsys):
+    from iomtlab import experiments_nn as E
+    from iomtlab.spec import active
+    W, tr, va, te = _windows()
+    fs = np.asarray(active().scale(), dtype=np.float32)
+    W["X"] = np.clip(W["X"], -0.5, 0.5) * fs                    # all within the full scale
+    assert E.clipped_share(W["X"]) == {}
+    W["X"][0, :, 0] = 2 * fs[0]                                  # one window of channel 0 above it
+    share = E.clipped_share(W["X"])
+    assert list(share) == [active().channels[0]] and share[active().channels[0]] == pytest.approx(1 / 150)
+    E.reset(); E.setup(W, tr, va, te)
+    assert "warning: samples above FULL_SCALE" in capsys.readouterr().out
+    E.reset()
+
+
+def test_run_without_scaling_uses_full_scale():
+    from iomtlab import experiments_nn as E
+    W, tr, va, te = _windows()
+    E.reset(); E.setup(W, tr, va, te)
+    E.run("a", epochs=1, width=(4, 8, 8))
+    assert E.SETTINGS["a"][1]["scaling"] == "full scale" and E.log.loc["a", "input"] == "full scale"
+    E.reset()

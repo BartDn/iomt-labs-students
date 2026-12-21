@@ -59,7 +59,8 @@ def train_test_masks(subject, split=None, test_fold: int = 0):
 
 def to_input(X, device: str | None = None) -> torch.Tensor:
     """Windows (W, T, C) in physical units → network input (W, C, T) float32: each channel divided by its
-    full scale (active dataset, device) and clipped to [-1, 1]."""
+    full scale (active dataset, device) and clipped to [-1, 1]. Values above the full scale are lost here:
+    experiments_nn.clipped_share counts them."""
     from iomtlab.spec import active
     X = np.asarray(X, dtype=np.float32)
     fs = np.asarray(active().scale(device), dtype=np.float32)

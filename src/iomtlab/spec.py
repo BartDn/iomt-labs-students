@@ -23,8 +23,8 @@ class DatasetSpec:
     classes     class names; a label is the index
     fs_hz       sampling rate, Hz
     window      samples per window (T); step: samples between window starts
-    full_scale  declared full scale per channel (sensor constant); input = X / full_scale, clipped
-                to [-1, 1]; {device: tuple} for more devices
+    full_scale  full scale per channel; {device: tuple} for more devices. The network input is
+                X / full_scale clipped to [-1, 1], so it must be above the largest |value| of the data
     units       unit per channel (figure axes)
     sample_bits bits per raw sample on the node
     triads      channel indices of three-axis sensors (norm features, rotate); () if none

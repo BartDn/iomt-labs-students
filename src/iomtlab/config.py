@@ -36,7 +36,8 @@ WINDOW_SHIFT = 25  # 50 % overlap
 SENSOR_CHANNELS = ["x_acc", "y_acc", "z_acc", "x_gyro", "y_gyro", "z_gyro"]
 N_CHANNELS = len(SENSOR_CHANNELS)
 
-# Declared full scale per device [m/s², rad/s]: input normalisation and int16 quantisation.
+# Full scale per device [m/s², rad/s], from the sensor datasheets. Used for the int16 samples of Lab 1 and as
+# the clipping limit of the network input (experiments_nn): it must be above the largest |value| of the data.
 FULL_SCALE = {
     "sp": {"acc": 78.45317840576172, "gyro": 17.45274543762207},
     "sw": {"acc": 78.4532, "gyro": 34.906586},
