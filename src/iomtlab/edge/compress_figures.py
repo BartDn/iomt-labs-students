@@ -106,7 +106,7 @@ def plot_distillation(temperatures, mean, std, alone_mean, alone_std, teacher=No
 def plot_four_tests(rows, node: dict, axes=None):
     """The four tests, one panel each: KiB of flash, ms per window, days, nodes per channel.
 
-    rows are dicts with label, model_B and the keys of four_tests. Each bar
+    rows are dicts with label, model_B and the keys of node_tests. Each bar
     carries its value; a bar is red where the version fails the test. The
     limit of the node is dashed (tests 3 and 4 only when node gives min_days
     or min_nodes).

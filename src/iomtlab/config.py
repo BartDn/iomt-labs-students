@@ -78,10 +78,10 @@ SPECTRAL_BANDS = [(0.0, 2.0), (2.0, 5.0), (5.0, 10.0), (10.0, 25.0)]
 # One entry per constant: its source, or "assumption: ..." and where it is checked (check_fork).
 CONFIG_SOURCES = {
     "TARGET_HZ": "README of the dataset: 50 Hz; the CSV files have no time column, so not checkable",
-    "WINDOW_SIZE": "2 s: one gait cycle lasts up to 1.46 s (upstairs, 10th percentile; tutorial Part 3)",
+    "WINDOW_SIZE": "2 s: two steps or more (one gait cycle) in the stairs and walking windows; tutorial Part 3",
     "WINDOW_SHIFT": "50 % overlap, as in the course",
     "SENSOR_CHANNELS": "folder A (DeviceMotion): gravity + userAcceleration, rotationRate (README)",
-    "FULL_SCALE": "assumption: ±8 g, ±2000 °/s (no public datasheet); checked in tutorial Part 3: 4 windows reach 8 g",
+    "FULL_SCALE": "assumption: ±8 g, ±2000 °/s (no public datasheet); largest |value| in the data 79.6 m/s² (ax, 4 windows)",
     "CHANNEL_SCALE": "acc for the three accelerations, gyro for the three rotation rates",
     "CHANNEL_UNITS": "g × 9.80665 = m/s² (loader); rotationRate in rad/s (Core Motion)",
     "SAMPLE_BITS": "assumption: 16-bit samples on the node, as in the course",
