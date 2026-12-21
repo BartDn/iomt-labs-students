@@ -23,8 +23,9 @@ class DatasetSpec:
     classes     class names; a label is the index
     fs_hz       sampling rate, Hz
     window      samples per window (T); step: samples between window starts
-    full_scale  full scale per channel; {device: tuple} for more devices. The network input is
-                X / full_scale clipped to [-1, 1], so it must be above the largest |value| of the data
+    full_scale  None (projects): the network input stays in physical units. Or the full scale per
+                channel, {device: tuple} for more devices: the input is then X / full_scale clipped to
+                [-1, 1] (TUG, Lab 4)
     units       unit per channel (figure axes)
     sample_bits bits per raw sample on the node
     triads      channel indices of three-axis sensors (norm features, rotate); () if none
@@ -41,7 +42,7 @@ class DatasetSpec:
     fs_hz: float
     window: int
     step: int
-    full_scale: object
+    full_scale: object = None
     units: tuple = ()
     sample_bits: int = 16
     triads: tuple = ()
@@ -78,8 +79,10 @@ class DatasetSpec:
         return max(1, int(math.ceil(math.log2(self.n_classes))))
 
     def scale(self, device: str | None = None) -> tuple:
-        """The full scale of each channel, for device if full_scale is a dict."""
+        """The full scale of each channel, for device if full_scale is a dict; 1 per channel if it is None."""
         fs = self.full_scale
+        if fs is None:
+            return (1.0,) * self.n_channels
         if isinstance(fs, dict):
             fs = fs[device or self.device]
         return tuple(float(v) for v in fs)
@@ -113,7 +116,7 @@ class DatasetSpec:
         if not 0 < self.step <= self.window:
             raise ValueError("il passo deve essere fra 1 e la finestra")
         fs = self.full_scale.values() if isinstance(self.full_scale, dict) else [self.full_scale]
-        for f in fs:
+        for f in (f for f in fs if f is not None):
             if len(f) != C or min(f) <= 0:
                 raise ValueError(f"full_scale: servono {C} valori positivi, uno per canale")
         for name, t in (("units", self.units), ("short", self.short)):
@@ -132,10 +135,11 @@ class DatasetSpec:
 def _tug() -> DatasetSpec:
     """The DatasetSpec of config.py."""
     from iomtlab import config as c
-    by_dev = {d: tuple(v[k] for k in c.CHANNEL_SCALE) for d, v in c.FULL_SCALE.items()}
+    full = getattr(c, "FULL_SCALE", None)
+    by_dev = None if full is None else {d: tuple(v[k] for k in c.CHANNEL_SCALE) for d, v in full.items()}
     return DatasetSpec(
         name=c.DATASET_NAME, channels=tuple(c.SENSOR_CHANNELS), classes=tuple(c.LABEL_NAMES),
-        fs_hz=c.TARGET_HZ, window=c.WINDOW_SIZE, step=c.WINDOW_SHIFT, full_scale=by_dev, device=c.DEVICE,
+        fs_hz=c.TARGET_HZ, window=c.WINDOW_SIZE, step=c.WINDOW_SHIFT, full_scale=by_dev, device=getattr(c, "DEVICE", ""),
         units=tuple(c.CHANNEL_UNITS), sample_bits=c.SAMPLE_BITS,
         triads=tuple(tuple(t) for t in c.TRIADS), triad_names=tuple(c.TRIAD_NAMES),
         short=tuple(c.CHANNEL_SHORT), class_short=tuple(c.CLASS_SHORT),

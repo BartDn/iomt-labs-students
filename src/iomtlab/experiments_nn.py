@@ -12,12 +12,11 @@ model: "cnn" (ExampleCNN), "lstm" (LSTMNet), "cnn+lstm" (DeepConvLSTM), a networ
 "forest" / "tree" (scikit-learn on the Lab 2 features).
 Networks are trained with Adam and a cross-entropy weighted by inverse class frequency.
 
-Input of a network. Each channel is divided by its FULL_SCALE and clipped to [-1, 1]: this is the input
-"full scale". The other scalings ("standard", or one added with register_scaling) start from it and are
-fitted on the training windows. With them the value of FULL_SCALE does not change the result, as long as
-no sample is clipped: FULL_SCALE then only needs to be above the largest |value| of each channel. setup
-prints a warning when samples are clipped. The tutorial and the project use scaling="standard"; Lab 4
-compares it with "full scale". augment applies to training batches only.
+Input of a network: "standard" (the default in a project) subtracts the mean and divides by the standard
+deviation of each channel, both computed on the training windows. A scaling of yours: register_scaling.
+"full scale" exists only when config.py has a FULL_SCALE (TUG): each channel divided by it and clipped to
+[-1, 1]; Lab 4 compares it with "standard", and the other scalings then start from it. augment applies to
+training batches only.
 
 final_test retrains on training + validation people and scores the test people once.
 """
@@ -98,8 +97,10 @@ def _scale_all(x, rows):
 def clipped_share(X, device=None):
     """Share of the samples of each channel with |value| above FULL_SCALE: {channel: share}, clipped ones only.
 
-    to_input clips these samples to ±1, so their value is lost before any scaling.
+    to_input clips these samples to ±1, so their value is lost before any scaling. {} without FULL_SCALE.
     """
+    if active().full_scale is None:
+        return {}
     fs = np.asarray(active().scale(device), dtype=np.float32)
     share = (np.abs(np.asarray(X, dtype=np.float32)) > fs).mean(axis=(0, 1))
     return {c: float(v) for c, v in zip(active().channels, share) if v > 0}
@@ -108,9 +109,10 @@ def clipped_share(X, device=None):
 def setup(W, in_train, in_val, in_test, device=None):
     """Store windows, labels, subjects and the three masks of people.
 
-    D["inputs"][name]: the windows as the network sees them, for each scaling ("full scale" and each one
-    of SCALINGS, fitted on the training windows); D["transform"][name]: the same scaling, for augmented
-    batches. Prints a warning if some samples are above FULL_SCALE.
+    D["inputs"][name]: the windows as the network sees them, for each scaling of SCALINGS (fitted on the
+    training windows) and for "full scale" (only with a FULL_SCALE); D["transform"][name]: the same scaling,
+    for augmented batches. D["inputs"]["full scale"] holds the input before any scaling (to_input) and is
+    what augment starts from. Prints a warning if some samples are above FULL_SCALE.
     """
     clipped = clipped_share(W["X"], device)
     if clipped:
@@ -127,8 +129,8 @@ def setup(W, in_train, in_val, in_test, device=None):
 
 
 def register_scaling(name, fit):
-    """Add a scaling. fit(x_train) receives the training windows (N, C, T), already divided by FULL_SCALE,
-    and returns transform(x), which keeps the shape.
+    """Add a scaling. fit(x_train) receives the training windows (N, C, T), in physical units (divided by
+    FULL_SCALE if config.py has one), and returns transform(x), which keeps the shape.
 
     Then run(..., scaling=name). With augment, transform is applied to each augmented batch. The node must
     apply the same transform.
@@ -155,7 +157,8 @@ def augment_batch(xb, kinds):
     rotate: per window, a 180° turn about x, y or z, or none: in every triad the other two axes
             change sign, the same turn for all triads.
     scale:  window × (1 + 0.1·N(0, 1)).
-    jitter: + 0.005·N(0, 1) per sample.
+    jitter: + 0.005·N(0, 1) per sample, in units of the full scale; without FULL_SCALE, 0.05 standard
+            deviations of the channel (training windows).
     """
     B = xb.shape[0]
     if "rotate" in kinds:
@@ -174,7 +177,8 @@ def augment_batch(xb, kinds):
     if "scale" in kinds:
         xb = xb * (1 + 0.1 * torch.randn(B, 1, 1))
     if "jitter" in kinds:
-        xb = xb + 0.005 * torch.randn_like(xb)
+        sigma = 0.005 if active().full_scale is not None else 0.05 * D["std"]
+        xb = xb + sigma * torch.randn_like(xb)
     for k in kinds:                                                  # registered ones, in order
         if k in EXTRA_AUGMENT:
             xb = EXTRA_AUGMENT[k](xb)
@@ -285,14 +289,13 @@ def run(name, model="cnn", epochs=15, lr=1e-3, batch=64, class_weights=True, see
         augment=(), **parameters):
     """One experiment, one row in the log.
 
-    scaling: "standard", "full scale" or a name added with register_scaling. If not given it is
-    "full scale", the input of Lab 4; outside the course dataset a note says so.
+    scaling: "standard", a name added with register_scaling, or "full scale" (only with a FULL_SCALE).
+    If not given: "full scale" on the TUG (Lab 4), "standard" on any other dataset.
     """
     if scaling is None:
-        scaling = "full scale"
-        if active().name != "tug" and not is_tree(model):
-            print(f"note: «{name}» uses scaling='full scale' because no scaling was given; "
-                  "the tutorial and the project use scaling='standard'")
+        scaling = "full scale" if active().name == "tug" else "standard"
+    if scaling == "full scale" and active().full_scale is None:
+        raise ValueError("scaling='full scale' needs a FULL_SCALE in config.py; use scaling='standard'")
     augment = (augment,) if isinstance(augment, str) else tuple(augment or ())
     if [g for g in augment if g not in AUGMENT and g not in EXTRA_AUGMENT] or scaling not in D.get("inputs", {}):
         raise ValueError(f"augment takes {AUGMENT + tuple(EXTRA_AUGMENT)}; scaling takes {list(D.get('inputs', {}))} "

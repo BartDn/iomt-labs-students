@@ -192,11 +192,13 @@ def _apply(model, masks: dict, structured: bool):
 
 
 def prune_magnitude(model, amount: float, structured: bool = False, X=None, y=None,
-                    epochs: int = 0, seed: int = 0):
+                    epochs: int = 0, seed: int = 0, inputs=None):
     """A copy of model with the share amount of each layer set to zero.
 
     Unstructured: smallest weights (Han et al., 2015). Structured: output filters with the smallest L1 norm,
     output layer excluded (Li et al., 2017). epochs > 0: retrained on X, y with the mask kept.
+    X is in physical units and goes through to_input; inputs (N, C, T), if given, is used as it is instead:
+    the retraining must see the input the network was trained on (experiments_edge.prune does this).
     """
     from iomtlab.train.compare import LR, make_loader
     from iomtlab.train.data import to_input
@@ -206,7 +208,7 @@ def prune_magnitude(model, amount: float, structured: bool = False, X=None, y=No
     _apply(m2, masks, structured)
     if epochs > 0:
         set_seed(seed)
-        loader = make_loader(to_input(X), y, seed=seed)
+        loader = make_loader(to_input(X) if inputs is None else inputs, y, seed=seed)
         loss_fn = nn.CrossEntropyLoss(weight=inverse_freq_weights(np.asarray(y)))
         opt = torch.optim.Adam(m2.parameters(), lr=LR)
         m2.train()

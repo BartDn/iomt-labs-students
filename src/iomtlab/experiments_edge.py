@@ -2,6 +2,7 @@
 
     add_row(name, model, technique, kib=None, macs=None, ram_kib=None)   a made model → a row
     distill(teacher, Student, T, alpha, ...)    the training loop of run with a teacher (kd_loss)
+    prune(model, amount, structured, epochs)    pruning, retrained on the training windows with their scaling
     EarlyExit(backbone, after, head, rule), train_exits()
     exit_positions(backbone, positions)         F1, mean MACs and shares per set of positions and tau
     exit_macs(), exit_shares()
@@ -33,7 +34,7 @@ try:
 except ImportError:                      # outside a notebook: print instead
     display = print
 
-__all__ = ["TECHNIQUE", "add_row", "table", "show_log", "distill", "EarlyExit", "EXIT_RULES", "max_rule", "entropy_rule", "Fn", "split_stages", "train_exits", "exit_macs", "exit_shares",
+__all__ = ["TECHNIQUE", "add_row", "table", "show_log", "distill", "prune", "EarlyExit", "EXIT_RULES", "max_rule", "entropy_rule", "Fn", "split_stages", "train_exits", "exit_macs", "exit_shares",
            "exit_positions", "plot_exit_positions",
            "pareto_front", "plot_pareto", "break_even_rate", "NODE_SOURCES"]
 
@@ -114,6 +115,21 @@ def show_log(technique=None, columns=("technique", "model", "input", "F1 trainin
 
 
 # ══════════════════════════════════════════════════════════ distillation
+def prune(model, amount, structured=False, epochs=0, scaling="standard", seed=0):
+    """A pruned copy of a network trained with experiments_nn.run (edge.compress.prune_magnitude).
+
+    epochs > 0: retrained on the training windows, with the scaling the network was trained on.
+    Score it with add_row(name, m, "pruning", scaling=scaling, kib=..., macs=...): a zero weight still
+    takes its bytes unless the node stores the weights sparse, so say how you count them.
+    """
+    from iomtlab.edge.compress import prune_magnitude
+    if scaling not in en.D.get("inputs", {}):
+        raise ValueError("call experiments_nn.setup(...) first; scaling is one of experiments_nn.SCALINGS")
+    rows = en.D["train"]
+    return prune_magnitude(model, amount, structured, y=en.D["y"][rows], epochs=epochs, seed=seed,
+                           inputs=en.D["inputs"][scaling][rows])
+
+
 def _default_augment(augment):
     """None → ("rotate",) if the dataset has triads, else (); a string → a tuple."""
     if augment is None:

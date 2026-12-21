@@ -58,16 +58,18 @@ def train_test_masks(subject, split=None, test_fold: int = 0):
 
 
 def to_input(X, device: str | None = None) -> torch.Tensor:
-    """Windows (W, T, C) in physical units → network input (W, C, T) float32: each channel divided by its
-    full scale (active dataset, device) and clipped to [-1, 1]. Values above the full scale are lost here:
-    experiments_nn.clipped_share counts them."""
+    """Windows (W, T, C) in physical units → network input (W, C, T) float32.
+
+    With FULL_SCALE = None (projects) the values are not changed. With a full scale (TUG) each channel is
+    divided by it and clipped to [-1, 1]; values above it are lost (experiments_nn.clipped_share counts them).
+    """
     from iomtlab.spec import active
     X = np.asarray(X, dtype=np.float32)
     fs = np.asarray(active().scale(device), dtype=np.float32)
     if X.shape[-1] != len(fs):
         raise ValueError(f"le finestre hanno {X.shape[-1]} canali, il dataset attivo "
                          f"«{active().name}» ne dichiara {len(fs)}")
-    flat = np.clip(X / fs, -1.0, 1.0)
+    flat = X if active().full_scale is None else np.clip(X / fs, -1.0, 1.0)
     return torch.from_numpy(np.ascontiguousarray(flat.transpose(0, 2, 1)))
 
 

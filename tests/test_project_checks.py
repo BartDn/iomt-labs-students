@@ -64,3 +64,12 @@ def test_check_fork_flags_data_above_the_full_scale(tmp_path, capsys):
     np.savez(tmp_path / "work" / "windows.npz", X=X, y=np.zeros(4, int), subject=np.array(["a"] * 4))
     checks.check_fork(tmp_path)
     assert f"clipped in the network input: {config.SENSOR_CHANNELS[0]}" in capsys.readouterr().out
+
+
+def test_check_fork_without_full_scale(tmp_path, monkeypatch, capsys):
+    from iomtlab import checks, config
+    monkeypatch.setattr(config, "FULL_SCALE", None)
+    monkeypatch.setattr(config, "CONFIG_SOURCES", {k: "x" for k in checks.REQUIRED})
+    checks.check_fork(tmp_path)
+    out = capsys.readouterr().out
+    assert "no source for" not in out and "one full scale per channel" not in out

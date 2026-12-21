@@ -130,3 +130,33 @@ def test_run_without_scaling_uses_full_scale():
     E.run("a", epochs=1, width=(4, 8, 8))
     assert E.SETTINGS["a"][1]["scaling"] == "full scale" and E.log.loc["a", "input"] == "full scale"
     E.reset()
+
+
+def test_without_full_scale_the_input_stays_in_physical_units_and_standard_is_the_default():
+    from iomtlab import experiments_nn as E, spec
+    from iomtlab.train import to_input
+    W, tr, va, te = _windows()
+    W["X"] = W["X"] * 50                                          # well above any full scale
+    with spec.using(spec.TUG.with_(name="project", full_scale=None)):
+        x = to_input(W["X"])
+        assert torch.allclose(x, torch.from_numpy(W["X"]).permute(0, 2, 1))   # no division, no clipping
+        assert E.clipped_share(W["X"]) == {}
+        E.reset(); E.setup(W, tr, va, te)
+        E.run("a", epochs=1, width=(4, 8, 8), augment=("rotate", "jitter"))
+        assert E.SETTINGS["a"][1]["scaling"] == "standard"
+        with pytest.raises(ValueError, match="FULL_SCALE"):
+            E.run("b", epochs=1, scaling="full scale")
+        E.reset()
+
+
+def test_prune_retrains_on_the_scaling_of_the_network():
+    from iomtlab import experiments_nn as E, experiments_edge as X
+    W, tr, va, te = _windows()
+    E.reset(); E.setup(W, tr, va, te)
+    m = E.run("a", epochs=1, width=(4, 8, 8), scaling="standard")
+    p = X.prune(m, 0.5, epochs=1)
+    w = p.conv1.weight
+    assert (w == 0).float().mean() >= 0.45                         # the mask survives the retraining
+    with pytest.raises(ValueError):
+        X.prune(m, 0.5, scaling="nonexistent")
+    E.reset()
