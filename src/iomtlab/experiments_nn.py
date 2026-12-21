@@ -6,11 +6,19 @@
     final_test(name, against=None)        # once, on the test people
     test_report(), scores_on_test(windows), reset()
 
-run: 1 input 2 split 3 build 4 fit 5 predict 6 macro-F1 7 cost 8 row in the log.
-model: "cnn" (ExampleCNN), "lstm" (LSTMNet), "cnn+lstm" (DeepConvLSTM), an nn.Module class, or
+The steps of run, numbered in the code: 1 input, 2 split, 3 build, 4 fit, 5 predict, 6 macro-F1,
+7 cost, 8 row in the log.
+model: "cnn" (ExampleCNN), "lstm" (LSTMNet), "cnn+lstm" (DeepConvLSTM), a network class of yours, or
 "forest" / "tree" (scikit-learn on the Lab 2 features).
-Networks: Adam, cross-entropy weighted by inverse class frequency; input scaled by "full scale",
-"standard" or a registered scaling; augment applies to training batches only.
+Networks are trained with Adam and a cross-entropy weighted by inverse class frequency.
+
+Input of a network. Each channel is divided by its FULL_SCALE and clipped to [-1, 1]: this is the input
+"full scale". The other scalings ("standard", or one added with register_scaling) start from it and are
+fitted on the training windows. With them the value of FULL_SCALE does not change the result, as long as
+no sample is clipped: FULL_SCALE then only needs to be above the largest |value| of each channel. setup
+prints a warning when samples are clipped. The tutorial and the project use scaling="standard"; Lab 4
+compares it with "full scale". augment applies to training batches only.
+
 final_test retrains on training + validation people and scores the test people once.
 """
 from __future__ import annotations
@@ -40,7 +48,7 @@ except ImportError:                      # outside a notebook: print instead
 
 __all__ = ["setup", "reset", "log", "LIMITS", "MODELS", "AUGMENT", "run", "show_log", "plot_log", "curves",
            "confusion", "final_test", "test_report", "scores_on_test", "fits", "register_augment", "grid",
-           "test_by_group", "register_scaling", "SCALINGS"]
+           "test_by_group", "register_scaling", "SCALINGS", "clipped_share"]
 
 #: name -> network class; "forest" and "tree" are scikit-learn.
 MODELS = {"cnn": ExampleCNN, "lstm": LSTMNet, "cnn+lstm": DeepConvLSTM}
@@ -87,12 +95,28 @@ def _scale_all(x, rows):
     return {"full scale": x, **{n: t(x) for n, t in T.items()}}, T, mean, std
 
 
+def clipped_share(X, device=None):
+    """Share of the samples of each channel with |value| above FULL_SCALE: {channel: share}, clipped ones only.
+
+    to_input clips these samples to ±1, so their value is lost before any scaling.
+    """
+    fs = np.asarray(active().scale(device), dtype=np.float32)
+    share = (np.abs(np.asarray(X, dtype=np.float32)) > fs).mean(axis=(0, 1))
+    return {c: float(v) for c, v in zip(active().channels, share) if v > 0}
+
+
 def setup(W, in_train, in_val, in_test, device=None):
     """Store windows, labels, subjects and the three masks of people.
 
-    D["inputs"][name]: X / full scale, then each scaling of SCALINGS fitted on the training windows;
-    D["transform"][name]: the same scaling, for augmented batches.
+    D["inputs"][name]: the windows as the network sees them, for each scaling ("full scale" and each one
+    of SCALINGS, fitted on the training windows); D["transform"][name]: the same scaling, for augmented
+    batches. Prints a warning if some samples are above FULL_SCALE.
     """
+    clipped = clipped_share(W["X"], device)
+    if clipped:
+        print("warning: samples above FULL_SCALE are clipped to it before any scaling: "
+              + ", ".join(f"{c} {100 * v:.2f} %" for c, v in clipped.items())
+              + ". Set FULL_SCALE above the largest |value| of these channels (config.py).")
     x = to_input(W["X"], device)
     tr = np.asarray(in_train)
     inputs, T, mean, std = _scale_all(x, tr)
@@ -103,10 +127,11 @@ def setup(W, in_train, in_val, in_test, device=None):
 
 
 def register_scaling(name, fit):
-    """Add a scaling: fit(x_train (N, C, T), already / full scale) returns transform(x) of the same shape.
+    """Add a scaling. fit(x_train) receives the training windows (N, C, T), already divided by FULL_SCALE,
+    and returns transform(x), which keeps the shape.
 
-    fit sees the training windows only. Then run(..., scaling=name); with augment, transform is applied to
-    each augmented batch. The node must apply the same transform.
+    Then run(..., scaling=name). With augment, transform is applied to each augmented batch. The node must
+    apply the same transform.
     """
     if name in ("full scale", "standard"):
         raise ValueError(f"{name!r} is a built-in scaling")
@@ -256,9 +281,18 @@ def cost(m, rows):
     return params * 4 / 1024, params, layer_profile(m).macs, peak_activation_bytes(m) / 1024, np.nan, np.nan
 
 
-def run(name, model="cnn", epochs=15, lr=1e-3, batch=64, class_weights=True, seed=0, scaling="full scale",
+def run(name, model="cnn", epochs=15, lr=1e-3, batch=64, class_weights=True, seed=0, scaling=None,
         augment=(), **parameters):
-    """One experiment, one row in the log."""
+    """One experiment, one row in the log.
+
+    scaling: "standard", "full scale" or a name added with register_scaling. If not given it is
+    "full scale", the input of Lab 4; outside the course dataset a note says so.
+    """
+    if scaling is None:
+        scaling = "full scale"
+        if active().name != "tug" and not is_tree(model):
+            print(f"note: «{name}» uses scaling='full scale' because no scaling was given; "
+                  "the tutorial and the project use scaling='standard'")
     augment = (augment,) if isinstance(augment, str) else tuple(augment or ())
     if [g for g in augment if g not in AUGMENT and g not in EXTRA_AUGMENT] or scaling not in D.get("inputs", {}):
         raise ValueError(f"augment takes {AUGMENT + tuple(EXTRA_AUGMENT)}; scaling takes {list(D.get('inputs', {}))} "

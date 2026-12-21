@@ -50,3 +50,17 @@ def test_pareto_front_ignores_rows_without_the_cost():
     from iomtlab.experiments_edge import pareto_front
     t = pd.DataFrame({"MACs": [1e5, 2e5, float("nan")], "F1 validation": [0.8, 0.9, 0.95]}, index=["a", "b", "forest"])
     assert pareto_front(t, x="MACs") == ["a", "b"]
+
+
+def test_check_fork_flags_data_above_the_full_scale(tmp_path, capsys):
+    from iomtlab import checks, config
+    (tmp_path / "work").mkdir()
+    fs = config.FULL_SCALE[config.DEVICE][config.CHANNEL_SCALE[0]]
+    X = np.zeros((4, config.WINDOW_SIZE, len(config.SENSOR_CHANNELS)), dtype=np.float32)
+    np.savez(tmp_path / "work" / "windows.npz", X=X, y=np.zeros(4, int), subject=np.array(["a"] * 4))
+    checks.check_fork(tmp_path)
+    assert "largest |value| below FULL_SCALE" in capsys.readouterr().out
+    X[0, 0, 0] = 2 * fs
+    np.savez(tmp_path / "work" / "windows.npz", X=X, y=np.zeros(4, int), subject=np.array(["a"] * 4))
+    checks.check_fork(tmp_path)
+    assert f"clipped in the network input: {config.SENSOR_CHANNELS[0]}" in capsys.readouterr().out

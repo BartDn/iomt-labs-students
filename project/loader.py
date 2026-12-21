@@ -1,4 +1,4 @@
-"""MotionSense → work/windows.npz, the file every lab from Lab 3 on reads.
+"""MotionSense → work/windows.npz, the file every later step of the tutorial reads.
 
 The contract of the library (train.load_reference_windows, io.save_windows):
     X        (W, T, C) float32, physical units, channels in the order of config.SENSOR_CHANNELS

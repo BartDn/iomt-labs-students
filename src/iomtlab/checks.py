@@ -69,6 +69,13 @@ def check_fork(root=None, min_templates=2):
         add("work/windows.npz matches config.py", shape == want,
             f"windows {shape}, config {want}; {len(d['X'])} windows, {groups} groups, "
             f"classes {np.bincount(d['y'], minlength=len(config.LABEL_NAMES)).tolist()}")
+        if shape == want:
+            peak = np.abs(d["X"]).max(axis=(0, 1))
+            scale = np.array([config.FULL_SCALE[config.DEVICE][k] for k in config.CHANNEL_SCALE], dtype=float)
+            over = [f"{c} ({p:.3g} > {s:.3g})" for c, p, s in zip(config.SENSOR_CHANNELS, peak, scale) if p > s]
+            add("data within FULL_SCALE", not over,
+                "largest |value| below FULL_SCALE in every channel" if not over else
+                "clipped in the network input: " + ", ".join(over))
     else:
         add("work/windows.npz matches config.py", False, "work/windows.npz does not exist: run the loader")
     table = pd.DataFrame(rows).set_index("check")

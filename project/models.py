@@ -4,18 +4,6 @@ PaperDeepConvLSTM  Ordóñez and Roggen, Sensors 16(1):115, 2016, section 3.1: C
 PaperBaselineCNN   the same paper, section 3.2: C(64)-C(64)-C(64)-C(64)-D(128)-D(128)-Sm
 RangeCNN           Hammerla, Halloran and Plötz, IJCAI 2016, section 3.2 and Table 1: the paper gives ranges,
                    not one network; the defaults are values we chose inside the ranges, and say so.
-
-DeepConvLSTM as described in Ordóñez and Roggen, Sensors 16(1):115, 2016 (section 3.1, Table 1).
-
-What the paper fixes, and what this class reproduces:
-  - four convolutional layers, 64 feature maps each, kernel 5 along time only (section 3, "C(64)-C(64)-C(64)-C(64)");
-    the kernels are the same for every sensor channel: the channels stay separate until the LSTM
-    (Table 1: layer 2 has 64 × 5 weights, layer 6 reads 64 × 113 = 7232 values per step on Opportunity);
-  - ReLU after each convolution, no pooling;
-  - two LSTM layers of 128 units ("R(128)-R(128)"), the class read from the last time step;
-  - dropout p = 0.5 on the inputs of the dense layers (section 3.3).
-What it does not reproduce: the padding (the paper uses no padding, so each convolution shortens the
-window by 4 samples; here too), the optimiser (RMSProp, lr 1e-3, ρ 0.9, batch 100; here the course recipe).
 """
 import torch
 import torch.nn as nn
@@ -40,9 +28,18 @@ class SharedTemporalConv(nn.Conv2d):
 
 
 class PaperDeepConvLSTM(nn.Module):
-    """DeepConvLSTM (Ordóñez and Roggen, Sensors 2016, section 3.1); defaults = the paper.
+    """DeepConvLSTM (Ordóñez and Roggen, Sensors 2016, section 3.1, Table 1); defaults = the paper.
 
     Input (B, C, T) as given by to_input, output (B, K) logits.
+
+    What the paper fixes, and what this class reproduces:
+    - four convolutional layers, 64 feature maps each, kernel 5 along time only (section 3, "C(64)-C(64)-C(64)-C(64)");
+        the kernels are the same for every sensor channel: the channels stay separate until the LSTM
+        (Table 1: layer 2 has 64 × 5 weights, layer 6 reads 64 × 113 = 7232 values per step on Opportunity);
+    - ReLU after each convolution, no pooling, no padding (each convolution shortens the window by 4 samples);
+    - two LSTM layers of 128 units ("R(128)-R(128)"), the class read from the last time step;
+    - dropout p = 0.5 on the inputs of the dense layers (section 3.3).
+    What it does not reproduce: the optimiser (RMSProp, lr 1e-3, ρ 0.9, batch 100); here the course recipe.
     """
 
     def __init__(self, maps=64, kernel=5, n_conv=4, hidden=128, n_lstm=2, dropout=0.5,
