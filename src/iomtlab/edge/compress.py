@@ -19,7 +19,7 @@ from iomtlab.models.memory import peak_activation_values
 
 __all__ = ["NODE", "quantize_state", "dequantize_state", "weight_error", "state_bytes",
            "int8_bytes", "update_on_link", "prune_magnitude", "shrink_example_cnn",
-           "kd_loss", "train_student", "peak_activation_values", "four_tests", "quantize_array"]
+           "kd_loss", "train_student", "peak_activation_values", "node_tests", "four_tests", "quantize_array"]
 
 #: Class-2 node (RFC 7228), declared constants (sources: experiments_edge.NODE_SOURCES).
 #: min_days, min_nodes: requirements of tests 3 and 4 (None: not checked).
@@ -283,9 +283,9 @@ def train_student(student, X, y, teacher_logits=None, T: float = 4.0, alpha: flo
     return hist
 
 
-# ══════════════════════════════════════════════════════════ four tests
-def four_tests(model_B: int, macs: int, act_B: int, payload_bits: int, node: dict = NODE) -> dict:
-    """The four tests on node.
+# ══════════════════════════════════════════════════════════ node tests
+def node_tests(model_B: int, macs: int, act_B: int, payload_bits: int, node: dict = NODE) -> dict:
+    """The four tests on the node: memory, time, battery, channel.
 
     1 fits: model_B in flash, act_B in RAM.  2 fast: macs / macs_per_s within the deadline.
     3 battery: energy per decision = macs e_mac + payload_bits e_bit + sensor (+ listening); days.
@@ -313,3 +313,6 @@ def four_tests(model_B: int, macs: int, act_B: int, payload_bits: int, node: dic
     r["fits"] = r["flash_ok"] and r["ram_ok"]
     r["passes"] = r["fits"] and r["fast"] and r["battery_ok"] and r["channel_ok"]
     return r
+
+
+four_tests = node_tests                                     # name used in Lab 5
