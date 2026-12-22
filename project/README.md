@@ -4,14 +4,7 @@ Classificazione per soggetto PD/control da otto canali sEMG a 1.000 Hz. Il loade
 
 ## Dati e avvio locale
 
-Usare la copia di `entire_dataset_raw.csv` fornita per il progetto, derivata da [ParkinSenseDB v2](https://data.mendeley.com/datasets/brpx8jwsh7/2) (CC BY 4.0 per il dataset pubblico). Se il file è stato trasferito come `entire_dataset_raw.csv.gz`, decomprimerlo prima. Il loader cerca il CSV in `data/parkinsense/`.
-
-Dopo la pubblicazione, per partire da zero sul portatile aprire PowerShell nella cartella in cui si vuole clonare il fork.
-
-```powershell
-git clone --branch codex/consegna-semg https://github.com/BartDn/iomt-labs-students.git
-Set-Location iomt-labs-students
-```
+Usare la copia di `entire_dataset_raw.csv` fornita per il progetto, derivata da [ParkinSenseDB v2](https://data.mendeley.com/datasets/brpx8jwsh7/2) (CC BY 4.0 per il dataset pubblico). Il loader cerca il CSV in `data/parkinsense/`.
 
 Dalla radice del repository, creare un ambiente Python e installare il pacchetto del corso. Nella stessa sessione PowerShell, `$python` indica l'interprete da usare per tutti i comandi successivi.
 
@@ -35,7 +28,7 @@ La fase dati salva `work/windows.npz` nel formato del corso, `work/window_metada
 
 Le celle ricostruiscono i dati quando mancano le cache e, per impostazione iniziale, mostrano le metriche già salvate. Per rifare gli addestramenti dal notebook, impostare `RIADDESTRA_RF48` e/o `RIADDESTRA_C3` a `True`. La riproduzione usa il seed 42, gli stessi gruppi di soggetti e il medesimo ordine delle finestre dei fit originali.
 
-Per la prima verifica sul portatile si possono rieseguire solo i test sugli 11 soggetti. Il primo comando prepara anche i dati se la cartella `work/` è vuota.
+Per ricalcolare i risultati del test sugli 11 soggetti, usare il protocollo `holdout`. Il primo comando prepara anche i dati se la cartella `work/` è vuota.
 
 ```powershell
 & $python project/valutazione_semg.py --modello RF48 --protocollo holdout
@@ -64,4 +57,4 @@ Con `--protocollo loso --id 29` si ripete la sola fold di ID29. Con il protocoll
 - 21.712 finestre A2 da 748 acquisizioni riprodotte campione per campione e 1.042.176 valori di feature RF48 identici agli ingressi originali. I soggetti dello split 31/11/11 coincidono con quelli degli esperimenti.
 - Funzioni di fit e metriche portate dalle campagne precedenti. [Risultati aggregati di riferimento](risultati_riferimento.json) con indicazione della provenienza. Il notebook indica quali tabelle provengono da una replica locale completa e quali dalla campagna originale.
 - Verifica della replica: 105 fold RF48, test 42/11 per RF48 e C3, e fold C3 per ID29 nella LOSO53. Tutte le decisioni e le metriche verificate coincidono con le originali. Il ramo C3 usa quattro thread CPU per il test storico e due per le LOSO, come nelle esecuzioni del progetto. Le tabelle complete LOSO di C3 provengono dalla campagna originale.
-- Esito di `check_fork()` sul progetto: quattro controlli su cinque superati. Il controllo dei due template di rete della letteratura resta aperto. La docente ha confermato che il notebook è adeguato alla consegna del progetto sEMG nella forma attuale. La fase di implementazione e verifica su nodo è fuori dal perimetro concordato.
+- Esito di `check_fork()` sul progetto: quattro controlli su cinque superati. Il controllo dei due template di rete della letteratura resta aperto. La fase di implementazione e verifica su nodo è fuori dal perimetro del progetto.
