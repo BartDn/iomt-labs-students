@@ -4,25 +4,58 @@ Classificazione per soggetto PD/control da otto canali sEMG a 1.000 Hz. Il loade
 
 ## Dati e avvio locale
 
-Installare il pacchetto del corso dalla radice del repository con `python -m pip install -e ".[dev]"`. Usare la copia di `entire_dataset_raw.csv` fornita per il progetto, derivata da [ParkinSenseDB](https://doi.org/10.17632/brpx8jwsh7.2). Il loader cerca il CSV in `data/parkinsense/`. Per usare il file già disponibile altrove, impostare `IOMTLAB_DATA_DIR` sulla cartella che lo contiene prima di avviare Jupyter. Esempio PowerShell dalla radice di questa copia locale:
+Usare la copia di `entire_dataset_raw.csv` fornita per il progetto, derivata da [ParkinSenseDB v2](https://data.mendeley.com/datasets/brpx8jwsh7/2) (CC BY 4.0 per il dataset pubblico). Se il file è stato trasferito come `entire_dataset_raw.csv.gz`, decomprimerlo prima. Il loader cerca il CSV in `data/parkinsense/`.
+
+Dopo la pubblicazione, per partire da zero sul portatile aprire PowerShell nella cartella in cui si vuole clonare il fork.
 
 ```powershell
-$env:IOMTLAB_DATA_DIR = (Resolve-Path '..\materiale\progetto_semg').Path
-jupyter lab
+git clone --branch codex/consegna-semg https://github.com/BartDn/iomt-labs-students.git
+Set-Location iomt-labs-students
 ```
+
+Dalla radice del repository, creare un ambiente Python e installare il pacchetto del corso. Nella stessa sessione PowerShell, `$python` indica l'interprete da usare per tutti i comandi successivi.
+
+```powershell
+python -m venv .venv
+$python = '.\.venv\Scripts\python.exe'
+& $python -m pip install -e ".[dev]"
+```
+
+Se il CSV è in un'altra cartella, impostare `IOMTLAB_DATA_DIR` sulla cartella che lo contiene. Sostituire il percorso qui sotto con quello effettivo.
+
+```powershell
+$env:IOMTLAB_DATA_DIR = (Resolve-Path 'C:\percorso\dati-semg').Path
+```
+
+Si può aprire il notebook con `& $python -m jupyterlab project/progetto.ipynb`.
 
 La fase dati salva `work/windows.npz` nel formato del corso, `work/window_metadata.csv` con le chiavi delle finestre e `work/rf48_features.npz` con le feature RF48. I sorgenti dei parametri sono in `src/iomtlab/config.py`. Il CSV, i metadati generati e le cache restano nei percorsi esclusi da Git.
 
 ## Riproduzione delle valutazioni
 
-Le celle ricostruiscono i dati quando mancano le cache. Per rifare gli addestramenti dal notebook, impostare `RIADDESTRA_RF48` e/o `RIADDESTRA_C3` a `True`. La riproduzione usa il seed 42, gli stessi gruppi di soggetti e il medesimo ordine delle finestre dei fit originali. Dal terminale, aperto nella radice di questa copia, si possono lanciare anche singoli protocolli:
+Le celle ricostruiscono i dati quando mancano le cache e, per impostazione iniziale, mostrano le metriche già salvate. Per rifare gli addestramenti dal notebook, impostare `RIADDESTRA_RF48` e/o `RIADDESTRA_C3` a `True`. La riproduzione usa il seed 42, gli stessi gruppi di soggetti e il medesimo ordine delle finestre dei fit originali.
+
+Per la prima verifica sul portatile si possono rieseguire solo i test sugli 11 soggetti. Il primo comando prepara anche i dati se la cartella `work/` è vuota.
 
 ```powershell
-python project/valutazione_semg.py --modello RF48 --protocollo holdout
-python project/valutazione_semg.py --modello RF48 --protocollo loso
-python project/valutazione_semg.py --modello C3 --protocollo holdout
-python project/valutazione_semg.py --modello C3 --protocollo loso
+& $python project/valutazione_semg.py --modello RF48 --protocollo holdout
+& $python project/valutazione_semg.py --modello C3 --protocollo holdout
 ```
+
+Per ripetere anche le due LOSO di ciascun modello si usa il protocollo `loso`.
+
+```powershell
+& $python project/valutazione_semg.py --modello RF48 --protocollo loso
+& $python project/valutazione_semg.py --modello C3 --protocollo loso
+```
+
+I programmi stampano le metriche e le salvano in `work/riproduzione_semg/`. In tutti i casi il numero di soggetti corretti è `soggetti_corretti` e il macro-F1 per finestra è `macro_f1`.
+
+| Valutazione | Soggetti RF48 | Macro-F1 finestre RF48 | Soggetti C3 | Macro-F1 finestre C3 |
+| --- | ---: | ---: | ---: | ---: |
+| Test 42/11 | 8/11 | 0,7320 | 10/11 | 0,7782 |
+| LOSO sui 53 soggetti | 47/53 | 0,7526 | 45/53 | 0,7573 |
+| LOSO sui 52 soggetti senza ID29 | 46/52 | 0,7601 | 47/52 | 0,7888 |
 
 Con `--protocollo loso --id 29` si ripete la sola fold di ID29. Con il protocollo LOSO completo si fanno 53 + 52 fit per modello. Ogni fold conclusa è salvata in `work/riproduzione_semg/` e viene riutilizzata se dati e configurazione del fit coincidono. A inizio sessione C3 crea una cache locale in formato channels-first (circa 1,3 GiB). L’ambiente di verifica è Python 3.12.14, NumPy 2.5.5, pandas 3.0.1, SciPy 1.18.1, scikit-learn 1.9.1 e PyTorch 2.15.0+cpu.
 
