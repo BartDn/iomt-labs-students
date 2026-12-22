@@ -1,6 +1,16 @@
 # Progetto sEMG · ParkinSenseDB
 
-Classificazione per soggetto PD/control da otto canali sEMG a 1.000 Hz. Il loader riproduce il preprocessing A2 sulle registrazioni originali e produce finestre di 2 s con 50% di overlap. Il notebook del corso è `project/progetto.ipynb`.
+Classificazione per soggetto PD/control da otto canali sEMG a 1.000 Hz. Il loader riproduce il preprocessing A2 sulle registrazioni originali e produce finestre di 2 s con 50% di overlap.
+
+## File del progetto
+
+| Cosa consultare | File |
+| --- | --- |
+| Percorso di lavoro, tabelle e grafico | [Notebook eseguito](progetto.ipynb) |
+| Impostazioni del dataset e partizioni per soggetto | [Configurazione sEMG](../src/iomtlab/config.py), [partizioni.py](partizioni.py) |
+| Lettura del CSV, filtraggio, finestre e feature | [loader.py](loader.py), [dati_semg.py](dati_semg.py), [feature_semg.py](feature_semg.py) |
+| Addestramento di RF48 e C3, test e LOSO | [models.py](models.py), [valutazione_semg.py](valutazione_semg.py) |
+| Metriche aggregate degli esperimenti | [risultati_riferimento.json](risultati_riferimento.json) |
 
 ## Dati e avvio locale
 
