@@ -4,14 +4,17 @@ Classificazione per soggetto PD/control da otto canali sEMG a 1.000 Hz. Il loade
 
 ## Dati e avvio locale
 
+Il codice di consegna si trova sul ramo [`codex/consegna-semg`](https://github.com/BartDn/iomt-labs-students/tree/codex/consegna-semg) del fork.
+
 Usare la copia di `entire_dataset_raw.csv` fornita per il progetto, derivata da [ParkinSenseDB v2](https://data.mendeley.com/datasets/brpx8jwsh7/2) (CC BY 4.0 per il dataset pubblico). Il loader cerca il CSV in `data/parkinsense/`.
 
-Dalla radice del repository, creare un ambiente Python e installare il pacchetto del corso. Nella stessa sessione PowerShell, `$python` indica l'interprete da usare per tutti i comandi successivi.
+Dalla radice del repository, creare l'ambiente con Python 3.12 e installare le versioni delle librerie usate per la verifica. Nella stessa sessione PowerShell, `$python` indica l'interprete da usare per tutti i comandi successivi.
 
 ```powershell
 python -m venv .venv
 $python = '.\.venv\Scripts\python.exe'
-& $python -m pip install -e ".[dev]"
+& $python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.15.0+cpu"
+& $python -m pip install -e ".[dev]" "numpy==2.5.5" "pandas==3.0.1" "scipy==1.18.1" "scikit-learn==1.9.1" "matplotlib==3.11.2"
 ```
 
 Se il CSV è in un'altra cartella, impostare `IOMTLAB_DATA_DIR` sulla cartella che lo contiene. Sostituire il percorso qui sotto con quello effettivo.
@@ -50,7 +53,7 @@ I programmi stampano le metriche e le salvano in `work/riproduzione_semg/`. In t
 | LOSO sui 53 soggetti | 47/53 | 0,7526 | 45/53 | 0,7573 |
 | LOSO sui 52 soggetti senza ID29 | 46/52 | 0,7601 | 47/52 | 0,7888 |
 
-Con `--protocollo loso --id 29` si ripete la sola fold di ID29. Con il protocollo LOSO completo si fanno 53 + 52 fit per modello. Ogni fold conclusa è salvata in `work/riproduzione_semg/` e viene riutilizzata se dati e configurazione del fit coincidono. A inizio sessione C3 crea una cache locale in formato channels-first (circa 1,3 GiB). L’ambiente di verifica è Python 3.12.14, NumPy 2.5.5, pandas 3.0.1, SciPy 1.18.1, scikit-learn 1.9.1 e PyTorch 2.15.0+cpu.
+Con `--protocollo loso --id 29` si ripete la sola fold di ID29. Con il protocollo LOSO completo si fanno 53 + 52 fit per modello. Ogni fold conclusa è salvata in `work/riproduzione_semg/` e viene riutilizzata se dati e configurazione del fit coincidono. A inizio sessione C3 crea una cache locale in formato channels-first (circa 1,3 GiB). La verifica è stata eseguita con Python 3.12.14 su CPU. Gli score della CNN possono variare tra piattaforme e build di PyTorch anche a parità di seed.
 
 ## Prove di corrispondenza e perimetro
 
