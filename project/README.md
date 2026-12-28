@@ -14,7 +14,7 @@ Classificazione per soggetto PD/control da otto canali sEMG a 1.000 Hz. Il loade
 
 ## Dati e avvio locale
 
-Il codice di consegna si trova sul ramo [`codex/consegna-semg`](https://github.com/BartDn/iomt-labs-students/tree/codex/consegna-semg) del fork.
+Il codice di consegna si trova sul ramo [`consegna-semg`](https://github.com/BartDn/iomt-labs-students/tree/consegna-semg) del fork.
 
 Usare la copia di `entire_dataset_raw.csv` fornita per il progetto, derivata da [ParkinSenseDB v2](https://data.mendeley.com/datasets/brpx8jwsh7/2) (CC BY 4.0 per il dataset pubblico). Il loader cerca il CSV in `data/parkinsense/`.
 
